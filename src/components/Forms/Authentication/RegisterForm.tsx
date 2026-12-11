@@ -1,16 +1,13 @@
-import { schema_createUser } from "../../../utils/userSchemas"
-import { useForm, Controller } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import Button from "../../Button/Button"
-import Input from "../../Inputs/Input/Input"
-import { faEnvelope, faLock, faUser } from "@fortawesome/free-solid-svg-icons"
-import { useState } from "react"
-import { Oval } from 'react-loader-spinner';
-import z from "zod"
-import { errorUserService, registerUser } from "../../../services/user.service"
-
-
-
+import { useState } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { faEnvelope, faLock, faUser } from "@fortawesome/free-solid-svg-icons";
+import type z from "zod";
+import { schema_createUser } from "../../../utils/userSchemas";
+import { errorUserService, registerUser } from "../../../services/user.service";
+import Button from "../../Button/Button";
+import Input from "../../Inputs/Input/Input";
+import Loading from "../../Loading/Loading";
 
 interface IRegisterFormProps {
     onChangeForm: () => void;
@@ -20,58 +17,37 @@ export default function RegisterForm({ onChangeForm }: IRegisterFormProps) {
     const [isLoading, setIsLoading] = useState<boolean>(false);
 
     const {
-        register,
         handleSubmit,
         formState: { errors, isValid },
         control
     } = useForm({
         resolver: zodResolver(schema_createUser),
-        mode: 'all'
-    })
+        mode: 'all',
+        defaultValues: { username: '', email: '', password: '' }
+    });
 
     const handleRegister = async (data: z.infer<typeof schema_createUser>) => {
         setIsLoading(true);
-
         try {
             const success = await registerUser(data);
-            
-            if (!success) return alert(errorUserService);
+            if (!success) {
+                alert(errorUserService || "Erro ao realizar cadastro.");
+                return;
+            }
 
-            alert('Registrado com Sucesso!');
-
-            alert('Realize seu Login Agora!');
+            alert('Conta criada com sucesso! Agora é só entrar.');
             onChangeForm();
-        }
-        catch (error: unknown) {
-            console.log(error);
-            alert(error || "Erro ao realizar registro.");
-        }
-        finally {
+        } finally {
             setIsLoading(false);
         }
-    } 
+    }
 
-
-    
-
-    if (isLoading)
-        return <Oval
-            height={80}
-            width={80}
-            color="#4fa94d"
-            wrapperStyle={{ alignSelf: 'center' }}
-            wrapperClass=""
-            visible={true}
-            ariaLabel='oval-loading'
-            secondaryColor="#4fa94d"
-            strokeWidth={2}
-            strokeWidthSecondary={2}
-        />
+    if (isLoading) return <Loading text="Criando sua conta..." />;
 
     return (
         <form onSubmit={handleSubmit(handleRegister)}>
             <div>
-                <h1>Bem-Vindo!</h1>
+                <h1>Bem-vindo!</h1>
                 <p>Veja como é rápido criar a sua conta.</p>
             </div>
 
@@ -84,7 +60,9 @@ export default function RegisterForm({ onChangeForm }: IRegisterFormProps) {
                         variant='default'
                         styleDefault='outline-border'
                         type="text"
-                        placeholder="Nome de Usuário"
+                        placeholder="Nome de usuário"
+                        aria-label="Nome de usuário"
+                        autoComplete="username"
                         icon={faUser}
                         errorMessage={errors.username?.message}
                     />
@@ -101,6 +79,8 @@ export default function RegisterForm({ onChangeForm }: IRegisterFormProps) {
                         styleDefault='outline-border'
                         type="email"
                         placeholder="E-mail"
+                        aria-label="E-mail"
+                        autoComplete="email"
                         icon={faEnvelope}
                         errorMessage={errors.email?.message}
                     />
@@ -117,16 +97,17 @@ export default function RegisterForm({ onChangeForm }: IRegisterFormProps) {
                         styleDefault='outline-border'
                         type="password"
                         placeholder="Senha"
+                        aria-label="Senha"
+                        autoComplete="new-password"
                         icon={faLock}
                         errorMessage={errors.password?.message}
                     />
                 )}
             />
 
-
             <Button
                 variant='primary'
-                text='Criar Minha Conta'
+                text='Criar minha conta'
                 type='submit'
                 disabled={!isValid}
             />

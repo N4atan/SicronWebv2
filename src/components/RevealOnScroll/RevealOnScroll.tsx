@@ -1,48 +1,39 @@
-import { useEffect, useRef, useState, ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface RevealOnScrollProps {
     children: ReactNode;
-    threshold?: number; // How much of the element must be visible (0 to 1)
-    delay?: number;     // Delay in seconds
+    threshold?: number; // Quanto do elemento precisa estar visível (0 a 1)
+    delay?: number;     // Atraso em segundos
 }
 
+/** Anima o conteúdo (fade-up) na primeira vez que ele entra na tela. */
 export default function RevealOnScroll({ children, threshold = 0.1, delay = 0 }: RevealOnScrollProps) {
     const [isVisible, setIsVisible] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        const element = ref.current;
+        if (!element) return;
+
         const observer = new IntersectionObserver(
             ([entry]) => {
                 if (entry.isIntersecting) {
                     setIsVisible(true);
-                    observer.disconnect(); // Only animate once
+                    observer.disconnect(); // anima só uma vez
                 }
             },
-            {
-                threshold: threshold
-            }
+            { threshold }
         );
 
-        if (ref.current) {
-            observer.observe(ref.current);
-        }
-
-        return () => {
-            if (ref.current) {
-                observer.unobserve(ref.current);
-            }
-        };
+        observer.observe(element);
+        return () => observer.disconnect();
     }, [threshold]);
-
-    const style = {
-        transitionDelay: `${delay}s`
-    };
 
     return (
         <div
             ref={ref}
             className={`reveal-transition ${isVisible ? 'animate-fade-up' : ''}`}
-            style={style}
+            style={{ transitionDelay: `${delay}s` }}
         >
             {children}
         </div>

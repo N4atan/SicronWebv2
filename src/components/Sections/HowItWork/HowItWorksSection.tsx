@@ -1,6 +1,6 @@
 import "./HowItWorksSection.css";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faMapPin, faUsers, faHandHoldingHeart, faMapLocationDot } from "@fortawesome/free-solid-svg-icons";
+import { faUsers, faHandHoldingHeart, faMapLocationDot } from "@fortawesome/free-solid-svg-icons";
 
 
 const steps = [

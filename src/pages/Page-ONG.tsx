@@ -1,260 +1,180 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { faEnvelope, faLocationDot, faPhone } from "@fortawesome/free-solid-svg-icons";
+import { faCalendar } from "@fortawesome/free-regular-svg-icons";
 import ContainerPage from "../components/ContainerPage/ContainerPage";
-import Header from "../components/Header/Header";
 import ProfileCard from "../components/ProfileCard/ProfileCard";
 import InfoContactCard from "../components/InfoContactCard/InfoContactCard";
-import { faEnvelope, faLocationDot } from "@fortawesome/free-solid-svg-icons";
 import Card from "../components/Card/Card";
-import { faCalendar } from "@fortawesome/free-regular-svg-icons";
 import ContatoForm from "../components/Forms/Contato/Contato";
 import Cart from "../components/Cart/Cart";
 import ListaItens from "../components/ListaItens/ListaItens";
-import { useLocation, useSearchParams } from "react-router-dom";
-import { getOngByUuid } from "../services/ong.service";
-import { createDonation } from "../services/donation.service";
-import { NGO, ViewProduct, DonationPayload } from "../interfaces";
-import { Oval } from "react-loader-spinner";
-import { dataFormatter } from "../utils/dataFormatter";
+import Loading from "../components/Loading/Loading";
 import RevealOnScroll from "../components/RevealOnScroll/RevealOnScroll";
+import { getAllOngs, getOngByUuid } from "../services/ong.service";
+import { createDonation, errorDonationService } from "../services/donation.service";
+import { useAuth } from "../contexts/AuthContext";
+import type { NGO, ViewProduct } from "../interfaces";
+import { dataFormatter } from "../utils/dataFormatter";
 
+type Tab = 'sobre' | 'doar' | 'contato';
 
+const TABS: { value: Tab; label: string }[] = [
+    { value: 'sobre', label: 'Sobre' },
+    { value: 'doar', label: 'Doar' },
+    { value: 'contato', label: 'Contato' },
+];
+
+/**
+ * O backend exige um link de comprovante (fileUrl) em cada doação, mas o site
+ * ainda não tem upload de arquivos. Enquanto isso, a doação é registrada com
+ * este marcador, que indica "comprovante pendente".
+ */
+const PENDING_RECEIPT = "comprovante-pendente";
+
+/** Converte as necessidades da ONG para o formato exibido na lista. Esconde metas já atingidas. */
+function toViewProducts(ong: NGO): ViewProduct[] {
+    return (ong.products || [])
+        .filter((ngoProduct) => ngoProduct.active !== false)
+        .map((ngoProduct) => ({
+            uuid: ngoProduct.product?.uuid || "",
+            name: ngoProduct.product?.name || "Item",
+            description: ngoProduct.notes || ngoProduct.product?.description || "Ajude com a doação deste item.",
+            tag: ngoProduct.product?.category || "Geral",
+            price: Number(ngoProduct.supplierProduct?.price || 0),
+            qtd: ngoProduct.quantity || 1,
+            collected: ngoProduct.collected_quantity || 0,
+        }))
+        .filter((item) => item.uuid && (item.collected || 0) < item.qtd);
+}
+
+/** Perfil público de uma ONG: /perfil/ong?uuid=... (ou ?nome=... para links antigos). */
 export default function PageONG() {
     const location = useLocation();
+    const navigate = useNavigate();
+    const { user } = useAuth();
     const [searchParams] = useSearchParams();
     const uuidParam = searchParams.get('uuid');
     const nameParam = searchParams.get('nome');
 
-
     const [ongData, setOngData] = useState<NGO | undefined>(location.state?.ong as NGO | undefined);
-
-
-    const [productsList, setProductsList] = useState<ViewProduct[]>([]);
-
-    const [isLoading, setIsLoading] = useState<boolean>(!ongData && (!!uuidParam || !!nameParam));
+    const [isLoading, setIsLoading] = useState<boolean>(!!uuidParam || !!nameParam);
     const [isDonating, setIsDonating] = useState(false);
+    const [tab, setTab] = useState<Tab>('sobre');
+    const [cartList, setCartList] = useState<ViewProduct[]>([]);
 
-    const fetchData = async () => {
-        // Só mostra loading (geral) se não tiver dados nenhum
-        if (!ongData) setIsLoading(true);
-
+    const fetchData = useCallback(async () => {
         try {
-            if (uuidParam) {
-                // Prioridade 1: Busca por UUID
-                const data = await getOngByUuid(uuidParam);
-                if (data) {
-                    setOngData(data);
-                    updateProductsFromOng(data);
-                }
+            let uuid = uuidParam;
 
-            } else if (nameParam) {
-                // Prioridade 2: Busca por Nome Fantasia
-                const { getAllOngs } = await import("../services/ong.service");
-
+            // Links antigos usam o nome fantasia; descobre o UUID a partir dele.
+            if (!uuid && nameParam) {
                 const result = await getAllOngs({ trade_name: nameParam });
-
-                if (result && result.length > 0) {
-                    // Se não tiver products depth, preciso de busca detalhada
-                    if (result[0].uuid) {
-                        const detailed = await getOngByUuid(result[0].uuid);
-                        if (detailed) {
-                            setOngData(detailed);
-                            updateProductsFromOng(detailed);
-                        } else {
-                            setOngData(result[0]);
-                            updateProductsFromOng(result[0]);
-                        }
-                    } else {
-                        setOngData(result[0]);
-                        updateProductsFromOng(result[0]);
-                    }
-                }
+                uuid = result[0]?.uuid || null;
             }
-        } catch (err) {
-            console.error("Erro ao buscar ONG:", err);
+
+            if (uuid) {
+                const data = await getOngByUuid(uuid);
+                if (data) setOngData(data);
+            }
         } finally {
             setIsLoading(false);
         }
-    };
-
-    useEffect(() => {
-        // Se tiver dados iniciais, popula a lista, mas NÃO retorna, pois precisamos validar/atualizar os UUIDs via fetch
-        if (ongData) {
-            updateProductsFromOng(ongData);
-        }
-
-        if (uuidParam || nameParam) {
-            fetchData();
-        }
     }, [uuidParam, nameParam]);
 
+    useEffect(() => {
+        if (uuidParam || nameParam) fetchData();
+    }, [fetchData, uuidParam, nameParam]);
 
-    const updateProductsFromOng = (ong: NGO) => {
-        // @ts-ignore - Products pode vir da relation backend
-        if (ong.products && Array.isArray(ong.products)) {
-            // @ts-ignore
-            // @ts-ignore
-            const mappedProducts = ong.products.map((ngoProduct: any) => {
+    const productsList = useMemo(() => (ongData ? toViewProducts(ongData) : []), [ongData]);
 
-                // Direct Price from the Linked Supplier Offer
-                const directPrice = Number(ngoProduct.supplierProduct?.price || 0);
-
-                return {
-                    uuid: ngoProduct.product?.uuid || "",
-                    name: ngoProduct.product?.name || "Item",
-                    description: ngoProduct.product?.description || "Ajude com a doação deste item.",
-                    tag: ngoProduct.product?.category || "Geral",
-                    price: directPrice,
-                    qtd: ngoProduct.quantity || 1,
-                    collected: ngoProduct.collected_quantity || 0
-                };
-            }).filter(item => (item.collected || 0) < item.qtd); // Filtra itens com meta batida
-
-            setProductsList(mappedProducts);
-        } else {
-            console.warn("ONG carregada sem lista de produtos:", ong);
-        }
-    }
-
-    const [tab, setTab] = useState('sobre'); // sobre | doar | contato
-
-    const [cartlist, setCartList] = useState(Array<ViewProduct>());
-
-
-    const ongName = ongData?.trade_name || ongData?.name || "ONG Genérica";
-    const ongArea = ongData?.area || "Geral";
-    const ongDescription = ongData?.description || "Descrição não disponível.";
-    const ongLocal = ongData?.local || "Local não informado";
-    const ongEmail = ongData?.contact_email || "Email não informado";
-    const ongPhone = ongData?.phone_number || "Telefone não informado";
-
-
-    const ongFounded = dataFormatter(ongData?.creation_date);
-
+    const ongName = ongData?.trade_name || ongData?.name || "ONG";
+    const ongEmail = ongData?.contact_email;
 
     const listContactInfo = useMemo(() => [
-        {
-            icon: faCalendar,
-            text: ongFounded,
-            subtext: 'Na Plataforma desde'
-        },
-        {
-            icon: faLocationDot,
-            text: ongLocal,
-            subtext: 'Localização'
-        }
-    ], [ongFounded, ongLocal]);
+        { icon: faCalendar, text: dataFormatter(ongData?.creation_date), subtext: 'Na plataforma desde' },
+        { icon: faLocationDot, text: ongData?.local || "Local não informado", subtext: 'Localização' },
+    ], [ongData]);
 
     const listContactMethods = useMemo(() => [
-        {
-            icon: faEnvelope,
-            text: ongEmail,
-            subtext: 'Email'
-        },
-        {
-            icon: faLocationDot,
-            text: ongPhone,
-            subtext: 'Telefone'
-        }
-    ], [ongEmail, ongPhone]);
+        { icon: faEnvelope, text: ongEmail || "E-mail não informado", subtext: 'E-mail' },
+        { icon: faPhone, text: ongData?.phone_number || "Telefone não informado", subtext: 'Telefone' },
+    ], [ongData, ongEmail]);
 
+    const handleAddToCart = (item: ViewProduct) => {
+        const maxDonatable = item.qtd - (item.collected || 0);
 
-    const handleAddToCart = (itemClicado: ViewProduct) => {
-        const goal = itemClicado.qtd;
-        const currentlyCollected = itemClicado.collected || 0;
-        const maxDonatable = goal - currentlyCollected;
+        setCartList((prevItems) => {
+            const existing = prevItems.find((cartItem) => cartItem.uuid === item.uuid);
 
-        setCartList(prevItems => {
-            const itemExistente = prevItems.find(item => item.name === itemClicado.name);
-
-            if (itemExistente) {
-                if (itemExistente.qtd + 1 > maxDonatable) {
-                    alert(`Quantidade máxima atingida! Restam apenas ${maxDonatable} para atingir a meta.`);
-                    return prevItems;
-                }
-
-                return prevItems.map(item =>
-                    item.name === itemClicado.name
-                        ? { ...item, qtd: item.qtd + 1 }
-                        : item
-                );
-            } else {
+            if (!existing) {
                 if (maxDonatable < 1) {
                     alert("Esta meta já foi atingida!");
                     return prevItems;
                 }
-                // IMPORTANTE: Sobrescrever 'qtd' para 1, pois itemClicado.qtd é a META da ONG
-                return [...prevItems, { ...itemClicado, qtd: 1 }];
+                // No carrinho, 'qtd' é a quantidade escolhida (no catálogo é a meta da ONG).
+                return [...prevItems, { ...item, qtd: 1 }];
             }
+
+            if (existing.qtd + 1 > maxDonatable) {
+                alert(`Quantidade máxima atingida! Faltam apenas ${maxDonatable} para completar a meta.`);
+                return prevItems;
+            }
+
+            return prevItems.map((cartItem) =>
+                cartItem.uuid === item.uuid ? { ...cartItem, qtd: cartItem.qtd + 1 } : cartItem
+            );
         });
     }
 
-    const handleClearCart = () => {
-        setCartList([]);
-    }
-
     const handleCheckout = async () => {
-        if (!ongData || !ongData.uuid) {
-            alert("Erro: ID da ONG não encontrado.");
+        if (!ongData?.uuid) {
+            alert("Erro: ONG não encontrada.");
             return;
         }
 
-        if (cartlist.length === 0) {
-            alert("Sua sacola está vazia.");
+        // Doações ficam vinculadas à conta do doador.
+        if (!user) {
+            alert("Entre na sua conta para finalizar a doação.");
+            navigate('/entrar', { state: { from: `/perfil/ong?uuid=${ongData.uuid}` } });
+            return;
+        }
+
+        if (cartList.length === 0) {
+            alert("Sua caixinha está vazia.");
             return;
         }
 
         setIsDonating(true);
-
-        const itemsPayload = cartlist.map(item => ({
-            product_uuid: item.uuid,
-            quantity: item.qtd
-        }));
-
         try {
             const success = await createDonation({
                 ngo_uuid: ongData.uuid,
-                items: itemsPayload,
-                fileUrl: "https://example.com/receipt-placeholder.jpg"
+                items: cartList.map((item) => ({ product_uuid: item.uuid, quantity: item.qtd })),
+                fileUrl: PENDING_RECEIPT,
             });
 
-            if (success) {
-                alert("Doação realizada com sucesso! Obrigado.");
-                setCartList([]);
-                await fetchData(); // Refresh data
-            } else {
-                alert("Houve um erro ao processar sua doação. Tente novamente.");
+            if (!success) {
+                alert(errorDonationService || "Houve um erro ao processar sua doação. Tente novamente.");
+                return;
             }
-        } catch (error) {
-            console.error("Checkout error:", error);
-            alert("Erro ao processar doação.");
+
+            alert("Doação registrada com sucesso! Obrigado. Você pode acompanhá-la em Meu Perfil.");
+            setCartList([]);
+            const refreshed = await getOngByUuid(ongData.uuid);
+            if (refreshed) setOngData(refreshed);
         } finally {
             setIsDonating(false);
         }
     };
 
-    if (isLoading) {
-        return (
-            <Card style={{ width: '300px', margin: '2rem auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-                <Oval
-                    height={60}
-                    width={60}
-                    color="#2BB673"
-                    visible={true}
-                    ariaLabel='oval-loading'
-                    secondaryColor="#e0e0e0"
-                    strokeWidth={4}
-                />
-                <p>Carregando perfil...</p>
-            </Card>
-        );
-    }
+    if (isLoading) return <Loading text="Carregando perfil..." />;
 
     if (!ongData) {
         return (
-            <Card style={{ width: '300px', margin: '2rem auto', textAlign: 'center' }}>
+            <Card style={{ maxWidth: '360px', margin: '2rem auto', textAlign: 'center' }}>
                 <p>ONG não encontrada ou não especificada.</p>
                 <p style={{ fontSize: '0.9rem', color: '#666', marginTop: '1rem' }}>
-                    Por favor, selecione uma ONG na página Explorar.
+                    Escolha uma ONG na página <Link to="/ongs">Explorar ONGs</Link>.
                 </p>
             </Card>
         );
@@ -262,103 +182,74 @@ export default function PageONG() {
 
     return (
         <>
-
-
             <RevealOnScroll threshold={0.1}>
-                <ProfileCard name={ongName} tags={[ongArea]} />
+                <ProfileCard name={ongName} tags={[ongData.area || "Geral"]} />
             </RevealOnScroll>
 
             <RevealOnScroll threshold={0.1} delay={0.2}>
-                <ContainerPage variant={tab == 'doar' ? "a-right" : 'a-left'} >
-
-                    <nav className="tabs-nav">
-
-
-                        <div className="radio-tab-item">
-                            <input
-                                type="radio" id="nav-sobre" name="nav-view"
-                                value="sobre" checked={tab === 'sobre'}
-                                onChange={(e) => setTab(e.target.value)}
-                            />
-                            <label htmlFor="nav-sobre">Sobre</label>
-                        </div>
-
-
-                        <div className="radio-tab-item">
-                            <input
-                                type="radio" id="nav-doar" name="nav-view"
-                                value="doar" checked={tab === 'doar'}
-                                onChange={(e) => setTab(e.target.value)}
-                            />
-                            <label htmlFor="nav-doar">Doar</label>
-                        </div>
-
-
-                        <div className="radio-tab-item">
-                            <input
-                                type="radio" id="nav-contato" name="nav-view"
-                                value="contato" checked={tab === 'contato'}
-                                onChange={(e) => setTab(e.target.value)}
-                            />
-                            <label htmlFor="nav-contato">Contato</label>
-                        </div>
+                <ContainerPage variant={tab === 'doar' ? "a-right" : 'a-left'}>
+                    <nav className="tabs-nav" aria-label="Seções do perfil da ONG">
+                        {TABS.map(({ value, label }) => (
+                            <div className="radio-tab-item" key={value}>
+                                <input
+                                    type="radio" id={`nav-${value}`} name="nav-view"
+                                    value={value} checked={tab === value}
+                                    onChange={() => setTab(value)}
+                                />
+                                <label htmlFor={`nav-${value}`}>{label}</label>
+                            </div>
+                        ))}
                     </nav>
 
-
-                    {tab == 'sobre' && (
+                    {tab === 'sobre' && (
                         <>
                             <aside>
                                 <InfoContactCard listContact={listContactInfo} />
                             </aside>
-
                             <main>
-                                <Card titleSection="Nossa Missão" >
-                                    <p style={{ whiteSpace: 'pre-line' }}>{ongDescription}</p>
+                                <Card titleSection="Nossa Missão">
+                                    <p style={{ whiteSpace: 'pre-line' }}>{ongData.description || "Descrição não disponível."}</p>
                                 </Card>
                             </main>
                         </>
                     )}
 
-                    {tab == 'doar' && (
+                    {tab === 'doar' && (
                         <>
                             <aside>
                                 <Cart
-                                    datalist={cartlist}
-                                    onClearCart={handleClearCart}
+                                    datalist={cartList}
+                                    onClearCart={() => setCartList([])}
                                     onCheckout={handleCheckout}
                                     isLoading={isDonating}
                                 />
                             </aside>
-
                             <main>
                                 <Card titleSection="Itens Necessários" subtitleSection="Ajude-nos a fazer a diferença.">
                                     {productsList.length > 0 ? (
                                         <ListaItens datalist={productsList} onAddCart={handleAddToCart} />
                                     ) : (
-                                        <p style={{ padding: '20px', color: '#777' }}>Esta ONG ainda não cadastrou itens necessários.</p>
+                                        <p style={{ padding: '20px', color: '#777' }}>Esta ONG não tem itens pendentes no momento.</p>
                                     )}
                                 </Card>
                             </main>
                         </>
                     )}
 
-                    {tab == 'contato' && (
+                    {tab === 'contato' && (
                         <>
                             <aside>
                                 <InfoContactCard listContact={listContactMethods} />
                             </aside>
-
                             <main>
-                                <Card titleSection="Entre em Contato" subtitleSection="">
-                                    <ContatoForm />
+                                <Card titleSection="Entre em Contato" subtitleSection={`Sua mensagem será enviada para ${ongName}.`}>
+                                    <ContatoForm recipientEmail={ongEmail} />
                                 </Card>
                             </main>
                         </>
                     )}
-
                 </ContainerPage>
-            </RevealOnScroll >
-
+            </RevealOnScroll>
         </>
     )
 }

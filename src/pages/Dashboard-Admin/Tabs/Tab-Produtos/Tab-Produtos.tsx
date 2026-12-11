@@ -1,129 +1,74 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
 import Card from "../../../../components/Card/Card";
 import Button from "../../../../components/Button/Button";
-import Modal from "../../../../components/Modal/Modal";
 import Input from "../../../../components/Inputs/Input/Input";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faTrash, faMagnifyingGlass, faPencil } from "@fortawesome/free-solid-svg-icons";
-import { getAllProducts, createProduct, deleteProduct } from "../../../../services/product.service";
-import { Product } from "../../../../interfaces";
-import { Oval } from "react-loader-spinner";
+import Loading from "../../../../components/Loading/Loading";
+import DynamicTable, { type TableColumn } from "../../../../components/Table/DynamicTable/DynamicTable";
 import EntityModal from "../../../../components/Forms/Entity/EntityModal";
+import { deleteProduct, errorProductService } from "../../../../services/product.service";
+import type { Product } from "../../../../interfaces";
+import { normalizeText } from "../../../../utils/format";
 
-export default function TabProdutos() {
-    const [products, setProducts] = useState<Product[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+type Props = {
+    products: Product[];
+    isLoading: boolean;
+    onRefreshData: (entity: 'product') => Promise<void>;
+};
+
+const COLUMNS: TableColumn<Product>[] = [
+    { header: 'Nome', render: (p) => <strong>{p.name}</strong> },
+    { header: 'Categoria', render: (p) => p.category || '-' },
+    { header: 'Descrição', render: (p) => p.description || '-' },
+    { header: 'Ofertas', render: (p) => p.supplierProducts?.length || 0 },
+];
+
+/** Catálogo global de produtos (só o admin cria; fornecedores e ONGs usam). */
+export default function TabProdutos({ products, isLoading, onRefreshData }: Props) {
     const [filterName, setFilterName] = useState("");
+    // undefined = modal fechado; null = criar; Product = editar
+    const [modalProduct, setModalProduct] = useState<Product | null | undefined>(undefined);
 
-    // Modal
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-    const [isSaving, setIsSaving] = useState(false);
+    const filtered = useMemo(() => {
+        const search = normalizeText(filterName.trim());
+        return products.filter((product) => normalizeText(product.name).includes(search));
+    }, [products, filterName]);
 
-    const loadProducts = async () => {
-        setIsLoading(true);
-        const list = await getAllProducts(filterName); // Backend support filter? Service supports but maybe backend just returns all
-        setProducts(list);
-        setIsLoading(false);
+    const handleDelete = async (product: Product) => {
+        if (!confirm(`Tem certeza que deseja apagar o produto "${product.name}"?`)) return;
+        const success = await deleteProduct(product.uuid);
+        if (!success) return alert(errorProductService || "Erro ao deletar produto.");
+        onRefreshData('product');
     };
-
-    useEffect(() => {
-        loadProducts();
-    }, []); // Initial load
-
-    // Filter logic client-side if needed or simple trigger
-    const handleSearch = () => {
-        loadProducts();
-    };
-
-    const handleDelete = async (uuid: string) => {
-        if (!confirm("Tem certeza que deseja apagar este produto global?")) return;
-        const success = await deleteProduct(uuid);
-        if (success) loadProducts();
-        else alert("Erro ao deletar produto.");
-    };
-
 
     return (
-        <Card titleSection="Gestão de Produtos Globais">
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '20px' }}>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end' }}>
+        <div style={{ padding: '20px' }}>
+            <Card titleSection="Gestão de produtos globais">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '10px', marginBottom: '20px' }}>
                     <Input
-                        label="Buscar Produto"
+                        label="Buscar produto"
                         placeholder="Nome..."
                         value={filterName}
                         onChange={(e) => setFilterName(e.target.value)}
                         icon={faMagnifyingGlass}
                     />
-                    <div style={{ marginBottom: '15px' }}>
-                        <Button variant="secondary" text="Filtrar" onClick={handleSearch} />
-                    </div>
+                    <Button variant="primary" text="+ Novo produto" onClick={() => setModalProduct(null)} />
                 </div>
 
-                <div style={{ marginBottom: '15px' }}>
-                    <Button variant="primary" text="+ Novo Produto" onClick={() => { setSelectedProduct(null); setIsModalOpen(true); }} />
-                </div>
-            </div>
+                {isLoading
+                    ? <Loading />
+                    : <DynamicTable listData={filtered} columns={COLUMNS} itemLabel="produtos" onEdit={setModalProduct} onDelete={handleDelete} />}
+            </Card>
 
-            {isLoading ? (
-                <div style={{ display: 'flex', justifyContent: 'center' }}><Oval color="#2BB673" height={40} width={40} /></div>
-            ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
-                    <thead>
-                        <tr style={{ textAlign: 'left', borderBottom: '2px solid #eee' }}>
-                            <th style={{ padding: '10px' }}>Nome</th>
-                            <th style={{ padding: '10px' }}>Categoria</th>
-                            <th style={{ padding: '10px' }}>Descrição</th>
-                            <th style={{ padding: '10px', width: '80px' }}>Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {products.map(p => (
-                            <tr key={p.uuid} style={{ borderBottom: '1px solid #f0f0f0' }}>
-                                <td style={{ padding: '10px', fontWeight: 'bold' }}>{p.name}</td>
-                                <td style={{ padding: '10px' }}>{p.category}</td>
-                                <td style={{ padding: '10px', color: '#666' }}>{p.description}</td>
-                                <td style={{ padding: '10px' }}>
-                                    <button
-                                        onClick={() => {
-                                            setSelectedProduct(p);
-                                            setIsModalOpen(true);
-                                        }}
-                                        style={{ border: 'none', background: 'transparent', color: '#666', cursor: 'pointer', marginRight: '10px' }}
-                                        title="Editar"
-                                    >
-                                        <FontAwesomeIcon icon={faPencil} />
-                                    </button>
-                                    <button
-                                        onClick={() => handleDelete(p.uuid)}
-                                        style={{ border: 'none', background: 'transparent', color: '#d33', cursor: 'pointer' }}
-                                        title="Excluir"
-                                    >
-                                        <FontAwesomeIcon icon={faTrash} />
-                                    </button>
-                                </td>
-                            </tr>
-                        ))}
-                        {products.length === 0 && (
-                            <tr>
-                                <td colSpan={4} style={{ padding: '20px', textAlign: 'center', color: '#999' }}>Nenhum produto encontrado.</td>
-                            </tr>
-                        )}
-                    </tbody>
-                </table>
-            )}
-
-            {isModalOpen && (
+            {modalProduct !== undefined && (
                 <EntityModal
-                    title={selectedProduct ? "Editar Produto" : "Novo Produto Global"}
+                    title={modalProduct ? "Editar produto" : "Novo produto global"}
                     typeEntity="product"
-                    entity={selectedProduct}
-                    onClose={() => setIsModalOpen(false)}
-                    onRefresh={() => loadProducts()}
+                    entity={modalProduct}
+                    onClose={() => setModalProduct(undefined)}
+                    onRefresh={() => onRefreshData('product')}
                 />
             )}
-
-        </Card>
+        </div>
     );
 }

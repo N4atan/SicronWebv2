@@ -1,103 +1,76 @@
-import '../OngRequestCard/OngRequestCard.css'; // Reusing generic styles
+import '../OngRequestCard/OngRequestCard.css'; // Reaproveita os estilos do card de ONG
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCheck, faEnvelope, faLocationDot, faPhone, faXmark, faBuilding, faFileLines } from '@fortawesome/free-solid-svg-icons';
-import { Supplier } from '../../interfaces';
+import { faCheck, faEnvelope, faLocationDot, faPhone, faXmark, faBuilding } from '@fortawesome/free-solid-svg-icons';
+import type { Supplier } from '../../interfaces';
+import { normalizeStatus, statusLabel } from '../../utils/status';
 
 type Props = {
     supplierData: Supplier;
-    onClickButton?: (uuid: string, status: 'APPROVED' | 'REJECTED') => void;
-    variant?: 'admin' | 'public';
+    onClickButton?: (uuid: string, status: 'approved' | 'rejected') => void;
 }
 
-export default function SupplierRequestCard(props: Props) {
-    const { supplierData, variant = 'public' } = props;
+const BADGE_CLASS = {
+    approved: 'badge-aprovada',
+    rejected: 'badge-rejeitada',
+    pending: 'badge-pendente',
+} as const;
 
-    // Helper para traduzir status
-    const getStatusLabel = (status: string | undefined) => {
-        if (!status) return 'Pendente';
-        switch (status.toUpperCase()) {
-            case 'APPROVED': return 'Aprovado';
-            case 'REJECTED': return 'Rejeitado';
-            case 'PENDING': return 'Pendente';
-            default: return status;
-        }
-    };
-
-    // Helper para classe CSS do badge
-    const getStatusClass = (status: string | undefined) => {
-        if (!status) return 'badge-pendente';
-        switch (status.toUpperCase()) {
-            case 'APPROVED': return 'badge-aprovada';
-            case 'REJECTED': return 'badge-rejeitada';
-            default: return 'badge-pendente';
-        }
-    };
+/** Card de fornecedor para o painel admin (aprovar/rejeitar). */
+export default function SupplierRequestCard({ supplierData, onClickButton }: Props) {
+    const status = normalizeStatus(supplierData.status);
+    const location = [supplierData.city, supplierData.state].filter(Boolean).join(' - ');
 
     return (
         <div className='card-ongRequest'>
             <h3>{supplierData.tradeName || supplierData.companyName}</h3>
             <p style={{ fontStyle: 'italic' }}>{supplierData.companyName}</p>
 
-
-            {variant !== 'public' && (
-                <div className={`badge ${getStatusClass(supplierData.status)}`}>
-                    <span>{getStatusLabel(supplierData.status)}</span>
-                </div>
-            )}
+            <div className={`badge ${BADGE_CLASS[status]}`}>
+                <span>{statusLabel(status)}</span>
+            </div>
 
             <div className='container-infos'>
-
                 <div className='row-info'>
                     <FontAwesomeIcon icon={faBuilding} />
                     <span>CNPJ: {supplierData.cnpj}</span>
                 </div>
-
                 <div className='row-info'>
                     <FontAwesomeIcon icon={faLocationDot} />
-                    <span>{supplierData.city ? `${supplierData.city} - ${supplierData.state}` : 'Local não informado'}</span>
+                    <span>{location || 'Local não informado'}</span>
                 </div>
-
                 <div className='row-info'>
                     <FontAwesomeIcon icon={faPhone} />
                     <span>{supplierData.phone || 'Sem telefone'}</span>
                 </div>
-
                 <div className='row-info'>
                     <FontAwesomeIcon icon={faEnvelope} />
-                    <span>{supplierData.contactEmail || 'Sem email'}</span>
+                    <span>{supplierData.contactEmail || 'Sem e-mail'}</span>
                 </div>
-
             </div>
 
-            <div className='container-actions'>
-                {variant === 'admin' && (
-                    <>
-
-                        <button className='btn-documents' onClick={() => alert('Em Desenvolvimento...')} >
-                            <FontAwesomeIcon icon={faFileLines} />
-                            Ver Documentação
+            {supplierData.uuid && (
+                <div className='container-actions'>
+                    <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <button
+                            className='btn-reject'
+                            onClick={() => onClickButton?.(supplierData.uuid!, 'rejected')}
+                            disabled={status === 'rejected'}
+                        >
+                            <FontAwesomeIcon icon={faXmark} />
+                            Rejeitar
                         </button>
 
-                        <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                            <button className='btn-reject' onClick={() => {
-                                console.log('Rejeitando:', supplierData.uuid);
-                                props.onClickButton?.(supplierData.uuid || '', 'REJECTED');
-                            }} >
-                                <FontAwesomeIcon icon={faXmark} />
-                                Rejeitar
-                            </button>
-
-                            <button className='btn-approve' onClick={() => {
-                                console.log('Aprovando:', supplierData.uuid);
-                                props.onClickButton?.(supplierData.uuid || '', 'APPROVED');
-                            }} >
-                                <FontAwesomeIcon icon={faCheck} />
-                                Aprovar
-                            </button>
-                        </div>
-                    </>
-                )}
-            </div>
+                        <button
+                            className='btn-approve'
+                            onClick={() => onClickButton?.(supplierData.uuid!, 'approved')}
+                            disabled={status === 'approved'}
+                        >
+                            <FontAwesomeIcon icon={faCheck} />
+                            Aprovar
+                        </button>
+                    </div>
+                </div>
+            )}
         </div>
     )
 }

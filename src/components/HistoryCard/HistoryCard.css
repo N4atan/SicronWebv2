@@ -1,24 +1,32 @@
 .list-history-activities {
     list-style: none;
     padding: 0;
-    
+
     li {
         transition: transform 0.3s ease;
     }
 
-    li:hover {
+    li:hover,
+    li.active {
         transform: translateX(5px);
     }
-    
+
+    li.active .label-text {
+        font-weight: 700;
+    }
+
     li:not(:last-child) {
         margin-bottom: 20px;
     }
+}
 
-    /* MUITO FODA */
-    /* li:first-child {
-        span:first-child {
-            font-weight: 700;
-        }
-    } */
-
+.history-item-button {
+    width: 100%;
+    background: none;
+    border: none;
+    padding: 0;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
 }

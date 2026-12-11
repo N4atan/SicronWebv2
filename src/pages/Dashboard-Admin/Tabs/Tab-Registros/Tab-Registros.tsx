@@ -1,20 +1,21 @@
 import { useState } from "react";
-import Button from "../../../../components/Button/Button";
 import Card from "../../../../components/Card/Card";
-import EntityCreate from "../../../../components/Forms/EntityCreate/EntityCreate";
-import EntityUpdate from "../../../../components/Forms/EntityUpdate/EntityUpdate";
-import DynamicTable from "../../../../components/Table/DynamicTable/DynamicTable";
-import { EntityType } from "../../Dashboard-Admin";
+import Loading from "../../../../components/Loading/Loading";
+import DynamicTable, { type TableColumn } from "../../../../components/Table/DynamicTable/DynamicTable";
+import EntityModal from "../../../../components/Forms/Entity/EntityModal";
+import type { EntityType } from "../../Dashboard-Admin";
 import { deleteUser, errorUserService } from "../../../../services/user.service";
 import { deleteOng, errorOngService } from "../../../../services/ong.service";
 import { deleteSupplier, errorSupplierService } from "../../../../services/supplier.service";
-import { deleteProduct } from "../../../../services/product.service";
-import { User, NGO, Supplier, Product } from "../../../../interfaces";
-import EntityModal from "../../../../components/Forms/Entity/EntityModal";
-
+import { deleteProduct, errorProductService } from "../../../../services/product.service";
+import type { User, NGO, Supplier, Product } from "../../../../interfaces";
+import { translateRole } from "../../../../utils/roleTranslator";
+import { statusLabel } from "../../../../utils/status";
 
 type Props = {
-    onfreshData: (entity: EntityType) => Promise<void>;
+    /** Quais tabelas mostrar. Padrão: todas. */
+    sections?: EntityType[];
+    onRefreshData: (entity: EntityType) => Promise<void>;
     isLoading: boolean;
     dataUsers: User[];
     dataOngs: NGO[];
@@ -22,155 +23,127 @@ type Props = {
     dataProducts: Product[];
 }
 
+type Editing =
+    | { type: 'user'; entity: User }
+    | { type: 'ong'; entity: NGO }
+    | { type: 'supplier'; entity: Supplier }
+    | { type: 'product'; entity: Product };
 
-export default function TabRegistro({ onfreshData, isLoading, dataUsers, dataOngs, dataSuppliers, dataProducts }: Props) {
-    // Controle do Modal de Edição
-    const [isEditEntity, setIsEditEntity] = useState(false);
-    const [entityForEdit, setEntityForEdit] = useState<any>(null);
-    const [typeEntity, setTypeEntity] = useState<EntityType>('user');
+const ENTITY_LABEL: Record<EntityType, string> = {
+    user: 'Usuário',
+    ong: 'ONG',
+    supplier: 'Fornecedor',
+    product: 'Produto',
+};
 
+const USER_COLUMNS: TableColumn<User>[] = [
+    { header: 'Usuário', render: (u) => u.username },
+    { header: 'E-mail', render: (u) => u.email || '-' },
+    { header: 'Perfil', render: (u) => translateRole(u.role) },
+];
 
-    const handleClickForEdit = (obj: any, type: EntityType) => {
-        setEntityForEdit(obj);
-        setTypeEntity(type);
-        setIsEditEntity(true);
-    };
+const ONG_COLUMNS: TableColumn<NGO>[] = [
+    { header: 'Nome fantasia', render: (o) => o.trade_name },
+    { header: 'Razão social', render: (o) => o.name },
+    { header: 'CNPJ', render: (o) => o.cnpj },
+    { header: 'Área', render: (o) => o.area },
+    { header: 'Local', render: (o) => o.local },
+    { header: 'Status', render: (o) => statusLabel(o.status) },
+];
 
-    const handleClickForDelete = async (obj: any, type: EntityType) => {
-        console.log("handleClickForDelete - Obj:", obj);
+const SUPPLIER_COLUMNS: TableColumn<Supplier>[] = [
+    { header: 'Nome fantasia', render: (s) => s.tradeName },
+    { header: 'Razão social', render: (s) => s.companyName },
+    { header: 'CNPJ', render: (s) => s.cnpj },
+    { header: 'E-mail', render: (s) => s.contactEmail },
+    { header: 'Cidade', render: (s) => [s.city, s.state].filter(Boolean).join(' - ') || '-' },
+    { header: 'Status', render: (s) => statusLabel(s.status) },
+];
 
-        // Prioriza UUID se existir (padrão atual), senão tenta ID (legacy)
-        const identifier = obj.uuid || obj.id;
-        console.log(`handleClickForDelete - Identifier extracted: ${identifier} (Type: ${typeof identifier})`);
+const PRODUCT_COLUMNS: TableColumn<Product>[] = [
+    { header: 'Nome', render: (p) => p.name },
+    { header: 'Categoria', render: (p) => p.category || '-' },
+    { header: 'Ofertas', render: (p) => p.supplierProducts?.length || 0 },
+];
 
-        if (!identifier) {
-            alert("Erro: ID inválido para exclusão.");
+/** Tabelas de gestão de cadastros do admin, com edição e exclusão. */
+export default function TabRegistro({ sections = ['user', 'ong', 'supplier', 'product'], onRefreshData, isLoading, dataUsers, dataOngs, dataSuppliers, dataProducts }: Props) {
+    const [editing, setEditing] = useState<Editing | null>(null);
+
+    const handleDelete = async (type: EntityType, identifier: string | number | undefined) => {
+        if (!identifier) return alert("Registro sem identificador para exclusão.");
+        if (!window.confirm(`Tem certeza que deseja excluir este registro (${ENTITY_LABEL[type]})?`)) return;
+
+        let success = false;
+        let errorMessage = "";
+        const id = String(identifier);
+
+        switch (type) {
+            case 'user': success = await deleteUser(id); errorMessage = errorUserService; break;
+            case 'ong': success = await deleteOng(id); errorMessage = errorOngService; break;
+            case 'supplier': success = await deleteSupplier(id); errorMessage = errorSupplierService; break;
+            case 'product': success = await deleteProduct(id); errorMessage = errorProductService; break;
+        }
+
+        if (!success) {
+            alert(
+                "Não foi possível excluir este registro.\n\n" +
+                "Motivo provável: ele possui vínculos ativos (ONGs, produtos, fornecedores, doações) que impedem a exclusão.\n\n" +
+                "Detalhes: " + (errorMessage || "erro desconhecido.")
+            );
             return;
         }
 
-        if (!window.confirm(`Tem certeza que deseja excluir o ID: ${identifier}?`)) return;
-
-        try {
-            let success = false;
-            let errorMessage = "";
-
-            if (type === 'user') {
-                success = await deleteUser(identifier);
-                errorMessage = errorUserService;
-            } else if (type === 'ong') {
-                success = await deleteOng(identifier);
-                errorMessage = errorOngService;
-            } else if (type === 'supplier') {
-                success = await deleteSupplier(identifier);
-                errorMessage = errorSupplierService;
-            } else if (type === 'product') { // Assumindo que EntityType suporta 'product' ou vamos ajustar
-                // @ts-ignore
-                success = await deleteProduct(identifier);
-            }
-
-            if (!success) {
-                alert("Não foi possível excluir este registro.\n\nMotivo provável: Este item possui vínculos ativos (ONGs, Produtos, Fornecedores, etc) que impedem a exclusão.\n\nRemova os vínculos antes de tentar novamente.\n\nDetalhes do erro: " + (errorMessage || "Erro desconhecido."));
-                return;
-            }
-
-            alert("Excluído com sucesso!");
-            onfreshData(type); // Recarrega apenas a tabela afetada
-
-        } catch (error) {
-            console.error(error);
-            alert("Erro ao tentar excluir.");
-        }
+        onRefreshData(type);
     };
 
+    const renderSection = <T,>(title: string, subtitle: string, data: T[], columns: TableColumn<T>[], itemLabel: string, onEdit: (row: T) => void, onDelete: (row: T) => void) => (
+        <Card titleSection={title} subtitleSection={subtitle} style={{ margin: '30px auto' }}>
+            {isLoading
+                ? <Loading />
+                : <DynamicTable listData={data} columns={columns} itemLabel={itemLabel} onEdit={onEdit} onDelete={onDelete} />}
+        </Card>
+    );
 
     return (
-        <>
-
-            {/* Modal de Edição */}
-            {isEditEntity && (
+        <div style={{ padding: '0 20px' }}>
+            {editing && (
                 <EntityModal
-                    title={`Editar ${typeEntity === 'user' ? 'Usuário' : typeEntity === 'ong' ? 'ONG' : typeEntity === 'supplier' ? 'Fornecedor' : 'Produto'}`}
-                    typeEntity={typeEntity}
-                    entity={entityForEdit}
-                    onClose={() => setIsEditEntity(false)}
-                    onRefresh={() => onfreshData(typeEntity)}
+                    title={`Editar ${ENTITY_LABEL[editing.type]}`}
+                    typeEntity={editing.type}
+                    entity={editing.entity}
+                    onClose={() => setEditing(null)}
+                    onRefresh={() => onRefreshData(editing.type)}
                 />
             )}
 
+            {sections.includes('user') && renderSection(
+                "Usuários", "Todos os usuários cadastrados no sistema.",
+                dataUsers, USER_COLUMNS, "usuários",
+                (entity) => setEditing({ type: 'user', entity }),
+                (entity) => handleDelete('user', entity.uuid || entity.id),
+            )}
 
+            {sections.includes('ong') && renderSection(
+                "ONGs", "Todas as ONGs cadastradas no sistema.",
+                dataOngs, ONG_COLUMNS, "ONGs",
+                (entity) => setEditing({ type: 'ong', entity }),
+                (entity) => handleDelete('ong', entity.uuid),
+            )}
 
-            {/* Tabela de Usuários */}
-            <Card
-                titleSection="Usuários"
-                subtitleSection="Gerencie todos os usuários cadastrados no sistema."
-                style={{ margin: '50px auto' }}
-            >
-                {isLoading ? (
-                    <p>Carregando Usuários...</p>
-                ) : (
-                    <DynamicTable
-                        typeData="user"
-                        listData={dataUsers || []}
-                        onEdit={(obj) => handleClickForEdit(obj, 'user')}
-                        onDelete={(obj) => handleClickForDelete(obj, 'user')}
-                    />
-                )}
-            </Card>
+            {sections.includes('supplier') && renderSection(
+                "Fornecedores", "Todos os fornecedores cadastrados.",
+                dataSuppliers, SUPPLIER_COLUMNS, "fornecedores",
+                (entity) => setEditing({ type: 'supplier', entity }),
+                (entity) => handleDelete('supplier', entity.uuid),
+            )}
 
-            {/* Tabela de ONGs */}
-            <Card
-                titleSection="ONGS"
-                subtitleSection="Gerencie todas as ongs cadastrados no sistema."
-                style={{ margin: '50px auto' }}
-            >
-                {isLoading ? (
-                    <p>Carregando ONGs...</p>
-                ) : (
-                    <DynamicTable
-                        typeData="ong"
-                        listData={dataOngs || []}
-                        onEdit={(obj) => handleClickForEdit(obj, 'ong')}
-                        onDelete={(obj) => handleClickForDelete(obj, 'ong')}
-                    />
-                )}
-            </Card>
-
-            {/* Tabela de Fornecedores */}
-            <Card
-                titleSection="Fornecedores"
-                subtitleSection="Gerencie todos os fornecedores cadastrados."
-                style={{ margin: '50px auto' }}
-            >
-                {isLoading ? (
-                    <p>Carregando Fornecedores...</p>
-                ) : (
-                    <DynamicTable
-                        typeData="supplier"
-                        listData={dataSuppliers || []}
-                        onEdit={(obj) => handleClickForEdit(obj, 'supplier')}
-                        onDelete={(obj) => handleClickForDelete(obj, 'supplier')}
-                    />
-                )}
-            </Card>
-
-            {/* Tabela de Produtos */}
-            <Card
-                titleSection="Produtos Globais"
-                subtitleSection="Catálogo de produtos disponíveis na plataforma."
-                style={{ margin: '50px auto' }}
-            >
-                {isLoading ? (
-                    <p>Carregando Produtos...</p>
-                ) : (
-                    <DynamicTable
-                        typeData="ong" // Reuso temporário do layout ou precisamos de 'product' no DynamicTable
-                        listData={dataProducts || []}
-                        onEdit={(obj) => handleClickForEdit(obj, 'product')}
-                        // @ts-ignore
-                        onDelete={(obj) => handleClickForDelete(obj, 'product')}
-                    />
-                )}
-            </Card>
-        </>
+            {sections.includes('product') && renderSection(
+                "Produtos", "Catálogo global de produtos da plataforma.",
+                dataProducts, PRODUCT_COLUMNS, "produtos",
+                (entity) => setEditing({ type: 'product', entity }),
+                (entity) => handleDelete('product', entity.uuid),
+            )}
+        </div>
     )
 }

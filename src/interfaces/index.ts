@@ -1,17 +1,22 @@
-export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'PENDING' | 'APPROVED' | 'REJECTED';
+// Tipos compartilhados entre front-end e API (espelham as entidades do backend).
 
-export enum UserRole {
-    USER = 'user',
-    ADMIN = 'admin',
+/** Status de aprovação de ONGs e fornecedores. O backend usa valores em minúsculo. */
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
-    NGO_OWNER = 'ngoOwner',
-    NGO_MANAGER = 'ngoManager',
-    NGO_EMPLOYER = 'ngoEmployer',
+export const UserRole = {
+    USER: 'user',
+    ADMIN: 'admin',
 
-    SUPPLIER_OWNER = 'supplierOwner',
-    SUPPLIER_MANAGER = 'supplierManager',
-    SUPPLIER_EMPLOYER = 'supplierEmployer'
-}
+    NGO_OWNER: 'ngoOwner',
+    NGO_MANAGER: 'ngoManager',
+    NGO_EMPLOYER: 'ngoEmployer',
+
+    SUPPLIER_OWNER: 'supplierOwner',
+    SUPPLIER_MANAGER: 'supplierManager',
+    SUPPLIER_EMPLOYER: 'supplierEmployer',
+} as const;
+
+export type UserRole = typeof UserRole[keyof typeof UserRole];
 
 export interface Product {
     id?: number;
@@ -20,7 +25,6 @@ export interface Product {
     description?: string;
     category?: string;
     supplierProducts?: SupplierProduct[];
-    ngoProducts?: any[]; // Defined in Backend as NGOProduct[] but skipping deep nesting for now if unused
 }
 
 export interface SupplierProduct {
@@ -38,6 +42,7 @@ export interface NGOProduct {
     notes?: string;
     product: Product;
     ngo?: NGO;
+    supplierProduct?: SupplierProduct | null;
     active: boolean;
     collected_quantity: number;
 }
@@ -54,9 +59,9 @@ export interface NGO {
     phone_number: string;
     contact_email: string;
 
-    wallet?: number;
-    status?: ApprovalStatus | string;
-    creation_date?: string; // Backend sends Date, but via JSON it is string
+    wallet?: number | string;
+    status?: ApprovalStatus;
+    creation_date?: string;
 
     manager?: User;
     manager_uuid?: string;
@@ -80,13 +85,12 @@ export interface Supplier {
     stateRegistration?: string;
     municipalRegistration?: string;
 
-    status?: ApprovalStatus | string;
+    status?: ApprovalStatus;
     manager_uuid?: string;
 
     manager?: User;
     employees?: User[];
     products?: SupplierProduct[];
-    paymentReceipts?: any[];
 }
 
 export interface User {
@@ -96,13 +100,15 @@ export interface User {
     email?: string;
     password?: string;
     role?: UserRole;
+    created_at?: string;
 
-    managedNGO?: NGO;
-    managedSupplier?: Supplier;
-    employedNGOs?: NGO[];
-    employedSuppliers?: Supplier[];
+    managedNGO?: NGO | null;
+    managedSupplier?: Supplier | null;
+}
 
-    [key: string]: any;
+export interface LoginPayload {
+    email: string;
+    password: string;
 }
 
 export interface DonationItem {
@@ -116,13 +122,24 @@ export interface DonationPayload {
     fileUrl: string;
 }
 
-// Interface visual para exibição (Page-ONG/ListaItens)
+/** Comprovante de doação retornado por GET /donations. */
+export interface DonationReceipt {
+    id: number;
+    uuid: string;
+    fileUrl: string;
+    amount: number | string;
+    donationDate: string;
+    ngo?: NGO;
+    items?: Array<{ uuid: string; quantity: number; product?: Product }>;
+}
+
+/** Item exibido na página da ONG (lista de necessidades e carrinho). */
 export interface ViewProduct {
     uuid: string;
     tag: string;
     name: string;
     price: number;
     description: string;
-    qtd: number; // Meta da ONG
-    collected?: number; // Já doado
+    qtd: number;        // No catálogo: meta da ONG. No carrinho: quantidade escolhida.
+    collected?: number; // Quantidade já doada
 }

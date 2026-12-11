@@ -1,4 +1,4 @@
-import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import Card from "../Card/Card";
 import { LabelIcon } from "../Label/Label-Icon/LabelIcon";
 

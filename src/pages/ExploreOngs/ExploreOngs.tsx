@@ -1,70 +1,43 @@
-
-
-
-
-import Header from '../../components/Header/Header';
+import { useEffect, useMemo, useState } from "react";
 import './ExploreOngs.css'
 import Input from '../../components/Inputs/Input/Input';
 import OngRequestCard from '../../components/OngRequestCard/OngRequestCard';
+import Loading from '../../components/Loading/Loading';
 import { getAllOngs } from "../../services/ong.service";
-import { NGO } from "../../interfaces";
-import { useEffect, useState } from "react";
+import type { NGO } from "../../interfaces";
+import { AREAS_OPTIONS } from "../../utils/ngoSchemas";
+import { isApproved } from "../../utils/status";
+import { normalizeText } from "../../utils/format";
 
-import Card from '../../components/Card/Card';
-import { Oval } from 'react-loader-spinner';
+const ALL_AREAS = 'Todas as causas';
 
-
+/** Lista pública das ONGs aprovadas, com busca por nome e filtro por causa. */
 export default function ExploreOngs() {
     const [isLoading, setIsLoading] = useState(true);
-    const [dataOngs, setDataOngs] = useState<NGO[]>([]);
-
-    // Estados para filtros
+    const [ongs, setOngs] = useState<NGO[]>([]);
     const [searchName, setSearchName] = useState('');
-    const [searchArea, setSearchArea] = useState('');
-    const [debouncedName, setDebouncedName] = useState('');
+    const [searchArea, setSearchArea] = useState(ALL_AREAS);
 
-    // Debounce para o input de texto (evita muitas requisições)
+    // A API só faz busca por nome exato, então carregamos as ONGs uma vez e filtramos aqui.
     useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedName(searchName);
-        }, 800); // 800ms de delay
-        return () => clearTimeout(timer);
-    }, [searchName]);
+        getAllOngs()
+            .then((list) => setOngs(list.filter((ong) => isApproved(ong.status))))
+            .finally(() => setIsLoading(false));
+    }, []);
 
-
-    const fetchData = async (filters: Partial<NGO> = {}) => {
-        setIsLoading(true); // Opcional: mostrar loading a cada busca ou só na primeira? 
-        // Se for a cada busca, pode piscar a tela. 
-        // Vou deixar só se for a primeira vez ou usar um loading state local menor se quiser.
-        // Mas para MVP, recarregar tudo é ok.
-        try {
-            // O backend espera { name: '...', area: '...' }
-            const response = await getAllOngs(filters);
-            if (response) setDataOngs(response);
-
-        } catch (e: unknown) {
-            console.error('Erro ao buscar dados:', e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    // Efeito para buscar quando os filtros (debounced) mudam
-    useEffect(() => {
-        const filters: Partial<NGO> = {};
-
-        if (debouncedName) filters.trade_name = debouncedName; // Ou 'name', depende do que o backend prioriza na busca ou se implementa ILIKE
-        if (searchArea && searchArea !== 'Selecione a Causa') filters.area = searchArea;
-
-        fetchData(filters);
-    }, [debouncedName, searchArea]);
-
-
+    const filteredOngs = useMemo(() => {
+        const search = normalizeText(searchName.trim());
+        return ongs.filter((ong) => {
+            const matchesName = !search
+                || normalizeText(ong.trade_name).includes(search)
+                || normalizeText(ong.name).includes(search);
+            const matchesArea = searchArea === ALL_AREAS || ong.area === searchArea;
+            return matchesName && matchesArea;
+        });
+    }, [ongs, searchName, searchArea]);
 
     return (
         <>
-
-
             <div className='container-text'>
                 <h1>Encontre a causa que move o seu coração.</h1>
                 <h2>Explore nossa rede de ONGs parceiras, conheça suas histórias e descubra como a sua doação pode transformar vidas hoje mesmo.</h2>
@@ -75,7 +48,7 @@ export default function ExploreOngs() {
                     <details className="group-details" open>
                         <summary className="custom-summary">
                             <span>Facilite a Busca</span>
-                            <span className="icon">▼</span>
+                            <span className="icon" aria-hidden="true">▼</span>
                         </summary>
 
                         <div className="content">
@@ -89,8 +62,8 @@ export default function ExploreOngs() {
 
                             <Input
                                 variant="selection"
-                                label="Qual a Causa?"
-                                options={['Selecione a Causa', 'Assistência Social', 'Saúde', 'Educação e Pesquisa', 'Meio Ambiente']}
+                                label="Qual a causa?"
+                                options={[ALL_AREAS, ...AREAS_OPTIONS]}
                                 value={searchArea}
                                 onChange={(e) => setSearchArea(e.target.value)}
                             />
@@ -99,40 +72,17 @@ export default function ExploreOngs() {
                 </aside>
 
                 <div className="container-results-ongs" style={{ position: 'relative', minHeight: '200px' }}>
+                    {isLoading && <div style={{ gridColumn: '1 / -1' }}><Loading text="Carregando ONGs..." /></div>}
 
-                    {/* Loading Overlay Sutil para Buscas Subsequentes */}
-                    {isLoading && (
-                        <div style={{
-                            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                            backgroundColor: 'rgba(255,255,255,0.7)', zIndex: 10,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                        }}>
-                            <Oval
-                                height={50}
-                                width={50}
-                                color="#2BB673"
-                                visible={true}
-                                ariaLabel='oval-loading'
-                                secondaryColor="#e0e0e0"
-                                strokeWidth={4}
-                            />
-                        </div>
-                    )}
-
-                    {/* Mensagem de Vazio */}
-                    {!isLoading && dataOngs.length === 0 && (
+                    {!isLoading && filteredOngs.length === 0 && (
                         <div style={{ padding: '40px', textAlign: 'center', width: '100%', color: '#666', gridColumn: '1 / -1' }}>
-                            <p>Nenhuma ONG encontrada com esses filtros.</p>
+                            <p>{ongs.length === 0 ? 'Ainda não há ONGs aprovadas na plataforma.' : 'Nenhuma ONG encontrada com esses filtros.'}</p>
                         </div>
                     )}
 
-                    {/* Lista de Resultados */}
-                    {dataOngs
-                        .filter(ong => ong.status === 'approved')
-                        .map((ong) => (
-                            <OngRequestCard key={ong.uuid} ongRequest={ong} variant="public" />
-                        ))
-                    }
+                    {!isLoading && filteredOngs.map((ong) => (
+                        <OngRequestCard key={ong.uuid} ongRequest={ong} variant="public" />
+                    ))}
                 </div>
             </main>
         </>
