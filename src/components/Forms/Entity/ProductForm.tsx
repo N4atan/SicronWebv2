@@ -3,7 +3,6 @@ import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { NGOProduct, Product, SupplierProduct } from "../../../interfaces";
 import {
-    CATEGORIES_OPTIONS,
     schema_createProduct, schema_updateProduct,
     schema_ngoProduct, schema_updateNgoProduct,
     schema_supplierProduct, schema_updateSupplierProduct,
@@ -15,6 +14,7 @@ import {
     errorProductService,
 } from "../../../services/product.service";
 import { formatCurrency } from "../../../utils/format";
+import { CATEGORIES_OPTIONS } from "../../../utils/options";
 import Input from "../../Inputs/Input/Input";
 import { ENTITY_FORM_ID } from "./formId";
 

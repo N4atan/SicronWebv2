@@ -1,16 +1,17 @@
 import { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import App from "../App";
-import PageAuthentication from "../pages/Page-Authentication";
-import PageONG from "../pages/Page-ONG";
-import PageParticipe from "../pages/Page-Participe";
-import ExploreOngs from "../pages/ExploreOngs/ExploreOngs";
 import PageNotFound from "../pages/Page-NotFound";
 import ProtectedRoute from "../components/ProtectedRoute/ProtectedRoute";
 import Loading from "../components/Loading/Loading";
 import { UserRole } from "../interfaces";
 
-// Páginas de usuário logado são carregadas sob demanda (o visitante não baixa os painéis).
+// Só a home vai no JS principal; as outras páginas são baixadas quando abertas.
+// Assim quem entra pela home não baixa formulários (zod, react-hook-form) nem painéis.
+const PageAuthentication = lazy(() => import("../pages/Page-Authentication"));
+const ExploreOngs = lazy(() => import("../pages/ExploreOngs/ExploreOngs"));
+const PageONG = lazy(() => import("../pages/Page-ONG"));
+const PageParticipe = lazy(() => import("../pages/Page-Participe"));
 const PagePerfil = lazy(() => import("../pages/Page-Perfil"));
 const PageSolicitarCadastro = lazy(() => import("../pages/Page-SolicitarCadastro"));
 const DashboardONG = lazy(() => import("../pages/Dashboard-ONG/Dashboard-ONG"));

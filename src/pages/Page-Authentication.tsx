@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from "react-router-dom";
 import AuthenticationForm from "../components/Forms/Authentication/Authentication";
-import IllustrationImg from "../assets/images/Charity-rafiki.svg?react";
+import illustrationUrl from "../assets/images/Charity-rafiki.svg";
 import { useAuth } from "../contexts/AuthContext";
 import "./Page-Authentication.css";
 
@@ -16,7 +16,7 @@ export default function PageAuthentication() {
         <div className="auth-page-wrapper">
             <div className="auth-main-container">
                 <div className="auth-illustration-side" aria-hidden="true">
-                    <IllustrationImg style={{ width: "80%", height: "100%" }} />
+                    <img src={illustrationUrl} alt="" style={{ width: "80%", height: "100%" }} />
                 </div>
 
                 <div className="auth-form-side">

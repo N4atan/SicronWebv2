@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import Illustration from '../assets/icons/not_found.svg?react'
+import illustrationUrl from '../assets/icons/not_found.svg';
 import Button from "../components/Button/Button";
 
 export default function PageNotFound() {
@@ -18,9 +18,10 @@ export default function PageNotFound() {
             gap: '3rem',
         }}>
             <div style={{ flex: '1 1 280px', display: 'flex', justifyContent: 'center' }}>
-                <Illustration
+                <img
+                    src={illustrationUrl}
+                    alt=""
                     style={{ width: '100%', maxWidth: '300px', height: 'auto' }}
-                    aria-hidden="true"
                 />
             </div>
 

@@ -1,6 +1,6 @@
 import "./Footer.css";
 import { Link } from "react-router-dom";
-import LogoComponent from "../../assets/icons/Logo.svg?react";
+import logoUrl from "../../assets/icons/Logo.svg";
 
 export default function Footer() {
   return (
@@ -9,7 +9,7 @@ export default function Footer() {
 
         <div className="footer-brand">
           <div className="footer-logo">
-            <LogoComponent className="footer-logo-icon" />
+            <img src={logoUrl} alt="" className="footer-logo-icon" />
             <span className="footer-logo-text">SICRON</span>
           </div>
           <p className="footer-desc">

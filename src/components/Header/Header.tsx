@@ -1,5 +1,5 @@
 import "./Header.css";
-import LogoComponent from "../../assets/icons/Logo.svg?react";
+import logoUrl from "../../assets/icons/Logo.svg";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
@@ -78,7 +78,7 @@ export default function Header() {
       <div className="header-container">
         <Link to="/" className="logo-area" onClick={closeMenus} aria-label="SICRON - página inicial">
           <div className="logo-icon">
-            <LogoComponent />
+            <img src={logoUrl} alt="" />
           </div>
           <span className="logo-text">SICRON</span>
         </Link>

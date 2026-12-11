@@ -5,7 +5,7 @@ import OngRequestCard from '../../components/OngRequestCard/OngRequestCard';
 import Loading from '../../components/Loading/Loading';
 import { getAllOngs } from "../../services/ong.service";
 import type { NGO } from "../../interfaces";
-import { AREAS_OPTIONS } from "../../utils/ngoSchemas";
+import { AREAS_OPTIONS } from "../../utils/options";
 import { isApproved } from "../../utils/status";
 import { normalizeText } from "../../utils/format";
 

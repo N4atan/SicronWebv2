@@ -1,24 +1,5 @@
 import { z } from 'zod';
-
-export const CATEGORIES_OPTIONS = [
-    'Alimento',
-    'Medicamento',
-    'Higiene Pessoal',
-    'Limpeza',
-    'Roupas',
-    'Calçados',
-    'Material Escolar',
-    'Brinquedos',
-    'Cobertores',
-    'Móveis',
-    'Eletrodomésticos',
-    'Utensílios Domésticos',
-    'Produtos para Bebê',
-    'Produtos para Idosos',
-    'Ração para Animais',
-    'Equipamentos de Saúde',
-    'Outros'
-] as const;
+import { CATEGORIES_OPTIONS } from './options';
 
 const isCategory = (val: string) => (CATEGORIES_OPTIONS as readonly string[]).includes(val);
 

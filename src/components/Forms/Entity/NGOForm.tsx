@@ -5,7 +5,8 @@ import { faBuildingNgo, faEnvelope, faIdCard, faPhone, faStore, faTreeCity } fro
 import type z from "zod";
 import { UserRole, type NGO } from "../../../interfaces";
 import { useAuth } from "../../../contexts/AuthContext";
-import { AREAS_OPTIONS, schema_ngo } from "../../../utils/ngoSchemas";
+import { schema_ngo } from "../../../utils/ngoSchemas";
+import { AREAS_OPTIONS } from "../../../utils/options";
 import { errorOngService, registerOng, updateOng } from "../../../services/ong.service";
 import Input from "../../Inputs/Input/Input";
 import { ENTITY_FORM_ID } from "./formId";

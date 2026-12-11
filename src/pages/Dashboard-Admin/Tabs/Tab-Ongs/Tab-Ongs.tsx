@@ -6,7 +6,7 @@ import Input from "../../../../components/Inputs/Input/Input";
 import Loading from "../../../../components/Loading/Loading";
 import { updateOng, errorOngService } from "../../../../services/ong.service";
 import type { ApprovalStatus, NGO } from "../../../../interfaces";
-import { AREAS_OPTIONS } from "../../../../utils/ngoSchemas";
+import { AREAS_OPTIONS } from "../../../../utils/options";
 import { normalizeStatus } from "../../../../utils/status";
 import { normalizeText } from "../../../../utils/format";
 import './Tab-Ongs.css';
