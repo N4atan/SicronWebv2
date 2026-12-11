@@ -1,222 +1,213 @@
-import { useEffect } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
-import { Product, UserRole } from "../../../interfaces";
-import { useAuth } from "../../../contexts/AuthContext";
-import { schema_createProduct, schema_updateProduct, schema_ngoProduct, schema_updateNgoProduct, schema_supplierProduct, schema_updateSupplierProduct, CATEGORIES_OPTIONS } from "../../../utils/productSchema";
+import { useEffect, useMemo } from "react";
+import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { NGOProduct, Product, SupplierProduct } from "../../../interfaces";
+import {
+    schema_createProduct, schema_updateProduct,
+    schema_ngoProduct, schema_updateNgoProduct,
+    schema_supplierProduct, schema_updateSupplierProduct,
+} from "../../../utils/productSchema";
+import {
+    createProduct, updateProduct,
+    addProductToNGO, updateNGOProduct,
+    addSupplierProduct, updateSupplierProduct,
+    errorProductService,
+} from "../../../services/product.service";
+import { formatCurrency } from "../../../utils/format";
+import { CATEGORIES_OPTIONS } from "../../../utils/options";
 import Input from "../../Inputs/Input/Input";
-import { updateProduct, createProduct, addProductToNGO, updateNGOProduct, addSupplierProduct, updateSupplierProduct } from "../../../services/product.service";
-import { z } from 'zod';
+import { ENTITY_FORM_ID } from "./formId";
+
+export type ProductFormType = 'product' | 'ngoProduct' | 'supplierProduct';
+
+/**
+ * Dados iniciais aceitos:
+ * - product: Product (catálogo global)
+ * - ngoProduct: NGOProduct (necessidade da ONG) ou { name: "Produto::idOferta" } para pré-selecionar uma oferta
+ * - supplierProduct: SupplierProduct (oferta do fornecedor)
+ */
+export type ProductInitialData = Partial<Product> | Partial<NGOProduct> | Partial<SupplierProduct> | { name: string };
 
 type Props = {
-    initialData?: Product | any; // Generics or any to support NGOProduct/SupplierProduct
-    typeEntity?: 'product' | 'ngoProduct' | 'supplierProduct';
-    parentUuid?: string; // ID da ONG ou Fornecedor (necessário para CREATE)
+    initialData?: ProductInitialData | null;
+    typeEntity?: ProductFormType;
+    parentUuid?: string;               // UUID da ONG ou do fornecedor (necessário para criar)
     onSuccess?: () => void;
     onLoading: (isLoading: boolean) => void;
     availableOptions?: Product[];
 }
 
+type FormValues = {
+    name?: string;
+    category?: string;
+    description?: string;
+    quantity?: number | string;
+    notes?: string;
+    price?: number | string;
+    availableQuantity?: number | string;
+    avgDeliveryTimeDays?: number | string;
+};
+
+// A oferta escolhida para uma necessidade é guardada como "NomeDoProduto::idDaOferta".
+const OFFER_SEPARATOR = "::";
+
+function splitOffer(value?: string): { name: string; offerId?: string } {
+    if (!value?.includes(OFFER_SEPARATOR)) return { name: value || '' };
+    const [name, offerId] = value.split(OFFER_SEPARATOR);
+    return { name, offerId };
+}
+
+function getSchema(type: ProductFormType, isEditing: boolean) {
+    switch (type) {
+        case 'ngoProduct': return isEditing ? schema_updateNgoProduct : schema_ngoProduct;
+        case 'supplierProduct': return isEditing ? schema_updateSupplierProduct : schema_supplierProduct;
+        default: return isEditing ? schema_updateProduct : schema_createProduct;
+    }
+}
+
+/** Monta os valores do formulário a partir dos dados iniciais (que podem ter o produto aninhado). */
+function toFormValues(data?: ProductInitialData | null): FormValues {
+    if (!data) return {};
+    const record = data as Partial<Product & NGOProduct & SupplierProduct>;
+    const nested = record.product;
+    return {
+        name: nested?.name ?? record.name ?? '',
+        category: record.category ?? '',
+        description: record.description ?? '',
+        quantity: record.quantity ?? '',
+        notes: record.notes ?? '',
+        price: record.price ?? '',
+        availableQuantity: record.availableQuantity ?? '',
+        avgDeliveryTimeDays: record.avgDeliveryTimeDays ?? '',
+    };
+}
+
 export default function ProductForm({ initialData, onSuccess, onLoading, typeEntity = 'product', parentUuid, availableOptions = [] }: Props) {
-    const { user } = useAuth();
-    // Fix: check if it has ID to consider it editing. 
-    // Just passing partial data (like name) for creation shouldn't trigger edit mode.
-    const isEditing = !!(initialData && (initialData.uuid || initialData.id));
-    const isDisabled = isEditing && user?.role !== UserRole.ADMIN && typeEntity === 'product'; // Only verify admin for global products
+    const record = initialData as Partial<Product & NGOProduct> | null | undefined;
+    // Só é edição se o registro já existe (tem id/uuid). Um { name } sozinho é pré-seleção para criar.
+    const identifier = record?.uuid || record?.id;
+    const isEditing = !!identifier;
 
-    let schema: any = isEditing ? schema_updateProduct : schema_createProduct;
-
-    if (typeEntity === 'ngoProduct') {
-        schema = isEditing ? schema_updateNgoProduct : schema_ngoProduct;
-    } else if (typeEntity === 'supplierProduct') {
-        schema = isEditing ? schema_updateSupplierProduct : schema_supplierProduct;
-    }
-
-    const {
-        control,
-        handleSubmit,
-        reset,
-        formState: { errors, isValid }
-    } = useForm({
-        resolver: zodResolver(schema),
+    const { control, handleSubmit, reset, setError, formState: { errors } } = useForm<FormValues>({
+        resolver: zodResolver(getSchema(typeEntity, isEditing)) as unknown as Resolver<FormValues>,
         mode: 'all',
-        defaultValues: (initialData || {}) as any
-    })
-
-    // Watch for Name selection to determine Max Qty
-    const selectedNameValue = useWatch({ control, name: 'name' });
-
-    let maxQuantity = 999999;
-
-    if (typeEntity === 'ngoProduct' && !isEditing && selectedNameValue) {
-        if (selectedNameValue.includes("::")) {
-            const [_, spId] = selectedNameValue.split("::");
-            for (const prod of (availableOptions || [])) {
-                const foundSp = prod.supplierProducts?.find((sp: any) => String(sp.id) === String(spId));
-                if (foundSp) {
-                    maxQuantity = foundSp.availableQuantity;
-                    break;
-                }
-            }
-        }
-    }
+        defaultValues: toFormValues(initialData),
+    });
 
     useEffect(() => {
-        if (initialData) {
-            reset(initialData);
-        }
+        if (initialData) reset(toFormValues(initialData));
     }, [initialData, reset]);
 
-    const onSubmitUpdate = async (data: any) => {
-        onLoading(true);
+    // Ofertas de fornecedores disponíveis para virar necessidade da ONG.
+    const offers = useMemo(() => {
+        if (typeEntity !== 'ngoProduct' || isEditing) return [];
+        return availableOptions.flatMap((product) =>
+            (product.supplierProducts || []).map((sp) => ({
+                id: String(sp.id),
+                stock: sp.availableQuantity,
+                label: `${product.name} - ${sp.supplier?.tradeName || sp.supplier?.companyName || 'Fornecedor'} (${formatCurrency(sp.price)}) - Disp: ${sp.availableQuantity}`,
+                value: `${product.name}${OFFER_SEPARATOR}${sp.id}`,
+            }))
+        );
+    }, [typeEntity, isEditing, availableOptions]);
 
-        try {
-            const identifier = initialData?.uuid || initialData?.id;
-            if (!identifier && typeEntity === 'product') return alert("ID não passado para atualização");
+    const selectedName = useWatch({ control, name: 'name' });
+    const selectedOffer = offers.find((offer) => offer.id === splitOffer(selectedName).offerId);
+    const maxQuantity = selectedOffer?.stock;
 
-            let success = false;
+    const submitCreate = async (data: FormValues): Promise<boolean> => {
+        switch (typeEntity) {
+            case 'product':
+                return createProduct({ name: data.name, category: data.category, description: data.description || undefined });
 
-            if (typeEntity === 'product') {
-                success = await updateProduct(identifier, data);
-            } else if (typeEntity === 'ngoProduct') {
-                // Para NGOProduct, o identifier é o ID do vinculo
-                success = await updateNGOProduct(String(identifier), data);
-            } else if (typeEntity === 'supplierProduct') {
-                success = await updateSupplierProduct(String(identifier), data);
+            case 'ngoProduct': {
+                if (!parentUuid) { alert("Erro: ONG não informada."); return false; }
+                const { name, offerId } = splitOffer(data.name);
+                return addProductToNGO(parentUuid, {
+                    name,
+                    quantity: Number(data.quantity),
+                    notes: data.notes || undefined,
+                    supplier_product_id: offerId,
+                });
             }
 
-            if (!success) return alert("Erro ao atualizar.");
+            case 'supplierProduct':
+                if (!parentUuid) { alert("Erro: fornecedor não informado."); return false; }
+                return addSupplierProduct(parentUuid, {
+                    name: data.name || '',
+                    price: Number(data.price),
+                    availableQuantity: Number(data.availableQuantity),
+                    avgDeliveryTimeDays: Number(data.avgDeliveryTimeDays),
+                });
+        }
+    };
 
-            alert("Atualizado com sucesso");
-            if (onSuccess) onSuccess();
+    const submitUpdate = async (data: FormValues): Promise<boolean> => {
+        switch (typeEntity) {
+            case 'product':
+                return updateProduct(String(identifier), { name: data.name, category: data.category, description: data.description || undefined });
 
-        } catch (error) {
-            console.log(error);
-            alert(error || "Erro ao atualizar.");
+            case 'ngoProduct':
+                return updateNGOProduct(String(identifier), { quantity: Number(data.quantity), notes: data.notes });
+
+            case 'supplierProduct':
+                return updateSupplierProduct(String(identifier), {
+                    price: Number(data.price),
+                    availableQuantity: Number(data.availableQuantity),
+                    avgDeliveryTimeDays: Number(data.avgDeliveryTimeDays),
+                });
+        }
+    };
+
+    const onSubmit = async (data: FormValues) => {
+        // A necessidade não pode pedir mais do que o estoque da oferta escolhida.
+        if (maxQuantity !== undefined && Number(data.quantity) > maxQuantity) {
+            setError('quantity', { message: `O estoque disponível é de apenas ${maxQuantity} unidades` });
+            return;
+        }
+
+        onLoading(true);
+        try {
+            const success = isEditing ? await submitUpdate(data) : await submitCreate(data);
+            if (!success) return alert(errorProductService || (isEditing ? "Erro ao atualizar." : "Erro ao criar."));
+
+            alert(isEditing ? "Atualizado com sucesso!" : "Criado com sucesso!");
+            onSuccess?.();
         } finally {
             onLoading(false);
         }
-    }
-
-    const onSubmitCreate = async (data: any) => {
-        onLoading(true);
-
-        try {
-            let success = false;
-
-            if (typeEntity === 'product') {
-                const res = await createProduct(data);
-                success = !!res;
-            } else if (typeEntity === 'ngoProduct') {
-                if (!parentUuid) return alert("Erro: ID da ONG não informado.");
-                const res = await import("../../../services/product.service").then(m => m.addProductToNGO(parentUuid, data));
-                success = !!res;
-            } else if (typeEntity === 'supplierProduct') {
-                if (!parentUuid) return alert("Erro: ID do Fornecedor não informado.");
-                const res = await import("../../../services/product.service").then(m => m.addSupplierProduct(parentUuid, data));
-                success = !!res;
-            }
-
-            if (!success) return alert("Erro ao criar.");
-
-            alert("Criado com sucesso");
-            if (onSuccess) onSuccess();
-
-        } catch (error) {
-            console.log(error);
-            alert(error || "Erro ao criar.");
-        } finally {
-            onLoading(false);
-        }
-    }
-
-    // Prepare Options for Direct Offers
-    let offerOptions: any[] = [];
-    if (typeEntity === 'ngoProduct' && !isEditing) {
-        // Flatten available products into offers
-        offerOptions = (availableOptions || []).flatMap(prod => {
-            const offers = prod.supplierProducts || [];
-            if (offers.length === 0) return []; // Should not happen due to Dashboard filter but safe check
-
-            return offers.map((sp: any) => ({
-                label: `${prod.name} - ${sp.supplier?.trade_name || 'Fornecedor'} (R$ ${Number(sp.price).toFixed(2)}) - Disp: ${sp.availableQuantity}`,
-                value: `${prod.name}::${sp.id}` // Composite Key
-            }));
-        });
     }
 
     return (
-        <form id='entity-form' onSubmit={handleSubmit((data) => {
-            // Intercept submit to clean data? 
-            // Actually, data will contain 'supplier_product_id' if we register it.
-            // But 'data.name' will be the composite string if we don't handle it carefully?
-            // No, Controller onChange handles the field value.
-            // Let's rely on the submit handler handling the extra fields.
-            const finalData = { ...data };
-            if (typeEntity === 'ngoProduct' && !isEditing) {
-                // The 'name' field in form state might be "Name::ID" if we just bound it directly.
-                // We need to ensure 'name' sent to API is just the Name.
-                if (finalData.name && finalData.name.includes("::")) {
-                    const [realName, spId] = finalData.name.split("::");
-                    finalData.name = realName;
-                    finalData.supplier_product_id = spId;
-                }
-            }
-            return isEditing ? onSubmitUpdate(finalData) : onSubmitCreate(finalData);
-        })}>
+        <form id={ENTITY_FORM_ID} onSubmit={handleSubmit(onSubmit)}>
             <div className="container-body">
-
-
-                {(typeEntity === 'product') && (
+                {typeEntity === 'product' && (
                     <>
                         <Controller
                             control={control}
                             name="name"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='default'
-                                    styleDefault='default'
-                                    type="text"
-                                    label="Nome do produto"
-                                    placeholder="Ex: Cesta Básica, Arroz 5kg..."
-                                    errorMessage={errors.name?.message?.toString()}
-                                    disabled={isDisabled}
-                                />
+                                <Input {...field} variant='default' styleDefault='default' type="text"
+                                    label="Nome do produto" placeholder="Ex: Cesta Básica, Arroz 5kg..."
+                                    errorMessage={errors.name?.message} />
                             )}
                         />
-
                         <Controller
                             control={control}
                             name="category"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='selection'
-                                    styleDefault='default'
-                                    type="text"
-                                    label="Categoria"
-                                    placeholder="Selecione uma categoria"
-                                    options={CATEGORIES_OPTIONS}
-                                    errorMessage={errors.category?.message?.toString()}
-                                    disabled={isEditing}
-                                />
+                                <Input {...field} variant='selection' styleDefault='default'
+                                    label="Categoria" placeholder="Selecione uma categoria"
+                                    options={CATEGORIES_OPTIONS} errorMessage={errors.category?.message} />
                             )}
                         />
-
                         <Controller
                             control={control}
                             name="description"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='text-area'
-                                    styleDefault='default'
-                                    type="description"
-                                    label="Descrição (Opcional)"
-                                    placeholder="Detalhes do produto..."
-                                    errorMessage={errors.description?.message?.toString()}
-                                />
+                                <Input {...field} variant='text-area' styleDefault='default'
+                                    label="Descrição (opcional)" placeholder="Detalhes do produto..."
+                                    errorMessage={errors.description?.message} />
                             )}
                         />
                     </>
@@ -227,53 +218,31 @@ export default function ProductForm({ initialData, onSuccess, onLoading, typeEnt
                         <Controller
                             control={control}
                             name="name"
-                            render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant={isEditing ? 'default' : 'selection'}
-                                    styleDefault='default'
-                                    type="text"
-                                    label="Selecione a Oferta (Produto - Fornecedor - Preço)"
-                                    placeholder={isEditing ? "Nome do produto" : "Escolha uma oferta..."}
-                                    options={isEditing ? undefined : offerOptions}
-                                    errorMessage={errors.name?.message?.toString()}
-                                    disabled={isEditing}
-                                />
+                            render={({ field }) => isEditing ? (
+                                <Input {...field} variant='default' styleDefault='default' type="text"
+                                    label="Produto" disabled />
+                            ) : (
+                                <Input {...field} variant='selection' styleDefault='default'
+                                    label="Oferta (produto - fornecedor - preço)" placeholder="Escolha uma oferta..."
+                                    options={offers} errorMessage={errors.name?.message} />
                             )}
                         />
                         <Controller
                             control={control}
                             name="quantity"
-                            rules={{
-                                required: "Quantidade é obrigatória",
-                                min: { value: 1, message: "Mínimo 1" },
-                                max: { value: maxQuantity, message: `O estoque disponível é apenas ${maxQuantity}` }
-                            }}
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='default'
-                                    styleDefault='default'
-                                    type="number"
-                                    label={`Quantidade Necessária (Máx: ${maxQuantity === 999999 ? '-' : maxQuantity})`}
-                                    placeholder="Ex: 10"
-                                    errorMessage={errors.quantity?.message?.toString()}
-                                />
+                                <Input {...field} variant='default' styleDefault='default' type="number" min={1} max={maxQuantity}
+                                    label={`Quantidade necessária${maxQuantity !== undefined ? ` (máx: ${maxQuantity})` : ''}`}
+                                    placeholder="Ex: 10" errorMessage={errors.quantity?.message} />
                             )}
                         />
                         <Controller
                             control={control}
                             name="notes"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='text-area'
-                                    styleDefault='default'
-                                    type="text"
-                                    label="Notas / Observações"
-                                    placeholder="Descreva a finalidade do item"
-                                    errorMessage={errors.notes?.message?.toString()}
-                                />
+                                <Input {...field} variant='text-area' styleDefault='default'
+                                    label="Notas / observações" placeholder="Descreva a finalidade do item"
+                                    errorMessage={errors.notes?.message} />
                             )}
                         />
                     </>
@@ -284,63 +253,38 @@ export default function ProductForm({ initialData, onSuccess, onLoading, typeEnt
                         <Controller
                             control={control}
                             name="name"
-                            render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant={isEditing ? 'default' : 'selection'}
-                                    styleDefault='default'
-                                    type="text"
-                                    label="Produto"
-                                    placeholder={isEditing ? "Nome do produto" : "Selecione o produto"}
-                                    options={isEditing ? undefined : (availableOptions || []).map(p => p.name)}
-                                    errorMessage={errors.name?.message?.toString()}
-                                    disabled={isEditing}
-                                />
+                            render={({ field }) => isEditing ? (
+                                <Input {...field} variant='default' styleDefault='default' type="text"
+                                    label="Produto" disabled />
+                            ) : (
+                                <Input {...field} variant='selection' styleDefault='default'
+                                    label="Produto" placeholder="Selecione o produto"
+                                    options={availableOptions.map((product) => product.name)}
+                                    errorMessage={errors.name?.message} />
                             )}
                         />
                         <Controller
                             control={control}
                             name="price"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='default'
-                                    styleDefault='default'
-                                    type="number"
-                                    label="Preço Unitário (R$)"
-                                    placeholder="0.00"
-                                    errorMessage={errors.price?.message?.toString()}
-                                />
+                                <Input {...field} variant='default' styleDefault='default' type="number" min={0.01} step={0.01}
+                                    label="Preço unitário (R$)" placeholder="0.00" errorMessage={errors.price?.message} />
                             )}
                         />
                         <Controller
                             control={control}
                             name="availableQuantity"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='default'
-                                    styleDefault='default'
-                                    type="number"
-                                    label="Quantidade Disponível"
-                                    placeholder="Ex: 50"
-                                    errorMessage={errors.availableQuantity?.message?.toString()}
-                                />
+                                <Input {...field} variant='default' styleDefault='default' type="number" min={0}
+                                    label="Quantidade disponível" placeholder="Ex: 50" errorMessage={errors.availableQuantity?.message} />
                             )}
                         />
                         <Controller
                             control={control}
                             name="avgDeliveryTimeDays"
                             render={({ field }) => (
-                                <Input
-                                    {...field}
-                                    variant='default'
-                                    styleDefault='default'
-                                    type="number"
-                                    label="Tempo de Entrega (Dias)"
-                                    placeholder="Ex: 2"
-                                    errorMessage={errors.avgDeliveryTimeDays?.message?.toString()}
-                                />
+                                <Input {...field} variant='default' styleDefault='default' type="number" min={1}
+                                    label="Prazo de entrega (dias)" placeholder="Ex: 2" errorMessage={errors.avgDeliveryTimeDays?.message} />
                             )}
                         />
                     </>

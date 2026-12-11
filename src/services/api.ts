@@ -1,5 +1,7 @@
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 
+// Todas as chamadas passam por /api: em dev o Vite faz o proxy (vite.config.ts)
+// e em produção a Vercel reescreve para o backend (vercel.json).
 export const api = axios.create({
     baseURL: '/api',
     withCredentials: true,
@@ -8,28 +10,27 @@ export const api = axios.create({
     },
 });
 
+type RetriableConfig = AxiosRequestConfig & { _retry?: boolean };
+
+const REFRESH_URL = '/users/auth/refresh';
+
+// Se o access token expirou (401), tenta renovar uma vez e repete a requisição.
 api.interceptors.response.use(
     (response) => response,
     async (error) => {
-        const originalRequest = error.config;
+        const originalRequest = error.config as RetriableConfig | undefined;
 
-        // VERIFICAÇÃO CRUCIAL ADICIONADA: 
-        // && !originalRequest.url.includes('/users/auth/refresh')
-        // Isso impede que ele tente renovar o token se a falha veio da própria renovação
         if (
             error.response?.status === 401 &&
+            originalRequest &&
             !originalRequest._retry &&
-            !originalRequest.url.includes('/users/auth/refresh')
+            !originalRequest.url?.includes(REFRESH_URL)
         ) {
             originalRequest._retry = true;
-
             try {
-
-                await api.post('/users/auth/refresh');
-
+                await api.post(REFRESH_URL);
                 return api(originalRequest);
             } catch (refreshError) {
-
                 return Promise.reject(refreshError);
             }
         }
@@ -37,11 +38,11 @@ api.interceptors.response.use(
     }
 );
 
+/** Extrai a mensagem de erro enviada pelo backend, com uma mensagem padrão de fallback. */
 export const AxiosHandleError = (error: unknown, defaultMessage: string): string => {
     console.error(defaultMessage, error);
-    if (axios.isAxiosError(error) && error.response?.data) {
-        return error.response.data.message || defaultMessage;
+    if (axios.isAxiosError(error) && error.response?.data?.message) {
+        return error.response.data.message;
     }
     return defaultMessage;
 };
-

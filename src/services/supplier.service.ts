@@ -1,41 +1,32 @@
 import { api, AxiosHandleError } from "./api";
-
-
-import { Supplier } from "../interfaces";
+import type { Supplier } from "../interfaces";
 
 export let errorSupplierService: string;
 
-
 export const getAllSuppliers = async (filters?: Partial<Supplier>): Promise<Supplier[]> => {
     try {
-
-        const response = await api.get('/suppliers', {
-            params: filters
-        });
-
-
+        const response = await api.get('/suppliers', { params: filters });
         const data = response.data;
+
         if (Array.isArray(data)) return data;
         if (data && Array.isArray(data.suppliers)) return data.suppliers;
-
         return [];
     } catch (error) {
+        AxiosHandleError(error, 'Erro ao buscar fornecedores');
         return [];
     }
 }
 
-
 export const getSupplierByUuid = async (uuid: string): Promise<Supplier | null> => {
     try {
         const response = await api.get(`/suppliers/${uuid}`);
-        return response.data;
+        return response.data || null;
     } catch {
         return null;
     }
 }
 
-
-export const registerSupplier = async (newSupplier: Supplier): Promise<boolean> => {
+export const registerSupplier = async (newSupplier: Partial<Supplier>): Promise<boolean> => {
     try {
         await api.post('/suppliers', newSupplier);
         return true;
@@ -44,7 +35,6 @@ export const registerSupplier = async (newSupplier: Supplier): Promise<boolean> 
         return false;
     }
 }
-
 
 export const updateSupplier = async (uuid: string, supplier: Partial<Supplier>): Promise<boolean> => {
     try {
@@ -55,7 +45,6 @@ export const updateSupplier = async (uuid: string, supplier: Partial<Supplier>):
         return false;
     }
 }
-
 
 export const deleteSupplier = async (uuid: string): Promise<boolean> => {
     try {

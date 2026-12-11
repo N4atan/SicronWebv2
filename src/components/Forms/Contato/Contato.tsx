@@ -1,13 +1,19 @@
-import { useState, FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import Button from '../../Button/Button';
 import Input from '../../Inputs/Input/Input';
 import './Contato.css';
 
+/** Webhook (n8n) que recebe as mensagens. Configurado em .env.local / variáveis da Vercel. */
+const CONTACT_WEBHOOK_URL = import.meta.env.VITE_CONTACT_WEBHOOK_URL as string | undefined;
+
+const DEFAULT_RECIPIENT = 'contato@sicron.com';
+
 interface ContatoFormProps {
+    /** Quem recebe a mensagem. Na página de uma ONG, é o e-mail de contato dela. */
     recipientEmail?: string;
 }
 
-export default function ContatoForm({ recipientEmail = "mauriciolorenzinvest@gmail.com" }: ContatoFormProps) {
+export default function ContatoForm({ recipientEmail = DEFAULT_RECIPIENT }: ContatoFormProps) {
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [subject, setSubject] = useState('');
@@ -18,48 +24,44 @@ export default function ContatoForm({ recipientEmail = "mauriciolorenzinvest@gma
         e.preventDefault();
 
         if (!name || !email || !message) {
-            alert("Por favor, preencha os campos obrigatórios.");
+            alert("Por favor, preencha nome, e-mail e mensagem.");
+            return;
+        }
+
+        if (!CONTACT_WEBHOOK_URL) {
+            alert("O envio de mensagens ainda não está configurado. Tente novamente mais tarde.");
             return;
         }
 
         setLoading(true);
 
-        // URL do Webhook do n8n (Produção)
-        const N8N_WEBHOOK_URL = "https://desenvolveae-n8n.cloudfy.cloud/webhook/bff3eea8-64ca-4806-8b4e-ec0998b62228";
-
-
-        const data = {
-            sender_name: name,
-            sender_email: "ariellorenz24@gmail.com", // Email validado na Brevo
-            recipient_email: "contato@sicron.com", // Destinatário fixo
-            visitor_email: email, // Email preenchido no formulário (Para usar no Reply-To)
-            subject: subject || "Novo Contato via Site",
-            message: message
-        };
-
         try {
-            // Envia para o n8n
-            const response = await fetch(N8N_WEBHOOK_URL, {
+            const response = await fetch(CONTACT_WEBHOOK_URL, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(data)
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    sender_name: name,
+                    recipient_email: recipientEmail,
+                    visitor_email: email, // usado como Reply-To
+                    subject: subject || "Novo contato via site",
+                    message,
+                }),
             });
 
-            if (response.ok) {
-                alert("Mensagem enviada com sucesso!");
-                setName('');
-                setEmail('');
-                setSubject('');
-                setMessage('');
-            } else {
-                console.error("Erro n8n:", response.status);
+            if (!response.ok) {
+                console.error("Erro no webhook de contato:", response.status);
                 alert("Erro ao enviar mensagem. Tente novamente mais tarde.");
+                return;
             }
+
+            alert("Mensagem enviada com sucesso!");
+            setName('');
+            setEmail('');
+            setSubject('');
+            setMessage('');
         } catch (error) {
             console.error("Erro na requisição:", error);
-            alert("Erro de conexão ao enviar formulário.");
+            alert("Erro de conexão ao enviar a mensagem.");
         } finally {
             setLoading(false);
         }
@@ -73,8 +75,10 @@ export default function ContatoForm({ recipientEmail = "mauriciolorenzinvest@gma
                     label='Qual é o seu nome?'
                     type='text'
                     placeholder='Seu nome'
+                    autoComplete='name'
+                    required
                     value={name}
-                    onChange={(e: any) => setName(e.target.value)}
+                    onChange={(e) => setName(e.target.value)}
                 />
 
                 <Input
@@ -82,8 +86,10 @@ export default function ContatoForm({ recipientEmail = "mauriciolorenzinvest@gma
                     label='Seu e-mail:'
                     type='email'
                     placeholder='seu@email.com'
+                    autoComplete='email'
+                    required
                     value={email}
-                    onChange={(e: any) => setEmail(e.target.value)}
+                    onChange={(e) => setEmail(e.target.value)}
                 />
             </div>
 
@@ -91,24 +97,24 @@ export default function ContatoForm({ recipientEmail = "mauriciolorenzinvest@gma
                 variant='default'
                 label='Qual o assunto?'
                 type='text'
-                placeholder='Como posso ajudar?'
+                placeholder='Como podemos ajudar?'
                 value={subject}
-                onChange={(e: any) => setSubject(e.target.value)}
+                onChange={(e) => setSubject(e.target.value)}
             />
 
             <Input
                 variant='text-area'
                 label='Sua mensagem:'
-                type='text'
                 placeholder='Escreva sua mensagem aqui'
+                required
                 value={message}
-                onChange={(e: any) => setMessage(e.target.value)}
+                onChange={(e) => setMessage(e.target.value)}
             />
 
             <Button
                 variant='primary'
                 type='submit'
-                text={loading ? 'Enviando...' : 'Enviar Mensagem'}
+                text={loading ? 'Enviando...' : 'Enviar mensagem'}
                 disabled={loading}
             />
         </form>

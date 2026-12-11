@@ -1,10 +1,14 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
 import SupplierRequestCard from "../../../../components/SupplierRequestCard/SupplierRequestCard";
-import { updateSupplier, errorSupplierService } from "../../../../services/supplier.service";
-import { Supplier } from "../../../../interfaces";
 import Card from "../../../../components/Card/Card";
 import Input from "../../../../components/Inputs/Input/Input";
-import { faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
+import Loading from "../../../../components/Loading/Loading";
+import { updateSupplier, errorSupplierService } from "../../../../services/supplier.service";
+import type { ApprovalStatus, Supplier } from "../../../../interfaces";
+import { normalizeStatus } from "../../../../utils/status";
+import { normalizeText } from "../../../../utils/format";
+import '../Tab-Ongs/Tab-Ongs.css';
 
 type Props = {
     dataSuppliers: Supplier[];
@@ -12,118 +16,68 @@ type Props = {
     onRefreshData: (entity: 'supplier') => Promise<void>;
 }
 
-export default function TabFornecedores(props: Props) {
-    const [filterStatus, setFilterStatus] = useState<string>('todas');
-    const [filterName, setFilterName] = useState<string>('');
-    const [debouncedName, setDebouncedName] = useState<string>('');
+const ALL = 'todos';
 
-    const [suppliers, setSuppliers] = useState<Supplier[]>(props.dataSuppliers);
+const STATUS_OPTIONS = [
+    { label: 'Todos', value: ALL },
+    { label: 'Pendente', value: 'pending' },
+    { label: 'Aprovado', value: 'approved' },
+    { label: 'Rejeitado', value: 'rejected' },
+];
 
-    // Helper: remove acentos e lower case
-    const normalizeText = (text: string) => {
-        return text.normalize('NFD').replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    };
+/** Aprovação de fornecedores (filtros feitos no próprio navegador). */
+export default function TabFornecedores({ dataSuppliers, isLoading, onRefreshData }: Props) {
+    const [filterStatus, setFilterStatus] = useState<string>(ALL);
+    const [filterName, setFilterName] = useState('');
 
-    // Debounce para o nome
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedName(filterName);
-        }, 500);
-        return () => clearTimeout(timer);
-    }, [filterName]);
+    const suppliers = useMemo(() => {
+        const search = normalizeText(filterName.trim());
+        return dataSuppliers.filter((supplier) =>
+            (filterStatus === ALL || normalizeStatus(supplier.status) === filterStatus) &&
+            (!search || normalizeText(supplier.companyName).includes(search) || normalizeText(supplier.tradeName).includes(search))
+        );
+    }, [dataSuppliers, filterStatus, filterName]);
 
-    // Efeito de filtragem
-    useEffect(() => {
-        let filtered = props.dataSuppliers;
+    const handleChangeStatus = async (uuid: string, status: ApprovalStatus) => {
+        const success = await updateSupplier(uuid, { status });
+        if (!success) return alert(errorSupplierService || "Erro ao atualizar");
 
-        // 1. Filtro de Status
-        if (filterStatus !== 'todas') {
-            const statusKeyMap: { [key: string]: string } = {
-                'aprovado': 'APPROVED',
-                'pendente': 'PENDING',
-                'rejeitado': 'REJECTED'
-            };
-            const targetStatus = statusKeyMap[filterStatus] || filterStatus;
-            filtered = filtered.filter(s => s.status === targetStatus);
-        }
-
-        // 2. Filtro de Nome
-        if (debouncedName) {
-            const normalizedSearch = normalizeText(debouncedName);
-            filtered = filtered.filter(s => {
-                const name = s.companyName ? normalizeText(s.companyName) : '';
-                const trade = s.tradeName ? normalizeText(s.tradeName) : '';
-                return name.includes(normalizedSearch) || trade.includes(normalizedSearch);
-            });
-        }
-
-        setSuppliers(filtered);
-
-    }, [filterStatus, debouncedName, props.dataSuppliers])
-
-
-    const handleClickButton = async (uuid: string, status: 'APPROVED' | 'REJECTED') => {
-        if (!uuid) return;
-
-        try {
-            const response = await updateSupplier(uuid, { status });
-
-            if (!response) {
-                alert(errorSupplierService || "Erro ao atualizar");
-                return;
-            }
-
-            alert(`Fornecedor ${status === 'APPROVED' ? 'Aprovado' : 'Rejeitado'} com sucesso!`);
-            props.onRefreshData('supplier');
-
-        } catch (error) {
-            console.error("Erro ao atualizar status do fornecedor:", error);
-        }
+        alert(`Fornecedor ${status === 'approved' ? 'aprovado' : 'rejeitado'} com sucesso!`);
+        onRefreshData('supplier');
     }
 
     return (
-        <>
-            {props.isLoading && <Card><p>Carregando...</p></Card>}
-
-            <Card>
-                <div style={{ display: 'flex', gap: '15px', marginBottom: '20px', flexWrap: 'wrap' }}>
-
-                    {/* Filtro de Nome */}
+        <div style={{ padding: '20px' }}>
+            <Card titleSection="Solicitações de fornecedores" subtitleSection="Aprove ou rejeite os cadastros de empresas.">
+                <div className="container-filters">
                     <Input
                         variant="default"
-                        label="Filtrar por Empresa:"
+                        label="Filtrar por empresa:"
                         icon={faMagnifyingGlass}
-                        placeholder="Nome ou Fantasia..."
+                        placeholder="Razão social ou nome fantasia..."
                         value={filterName}
                         onChange={(e) => setFilterName(e.target.value)}
                     />
-
-                    {/* Filtro de Status */}
                     <Input
                         variant="selection"
                         label="Status:"
-                        options={[
-                            'Todas', 'Aprovado', 'Pendente', 'Rejeitado'
-                        ]}
-                        style={{ width: '150px' }}
-                        value={filterStatus.charAt(0).toUpperCase() + filterStatus.slice(1)}
-                        onChange={(e) => setFilterStatus(e.target.value.toLowerCase())}
+                        options={STATUS_OPTIONS}
+                        value={filterStatus}
+                        onChange={(e) => setFilterStatus(e.target.value)}
                     />
                 </div>
 
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px' }}>
-                    {suppliers.length === 0 && !props.isLoading && (
-                        <p style={{ padding: '20px', color: '#666' }}>Nenhum fornecedor encontrado.</p>
-                    )}
-
-                    {
-                        suppliers.map((s) => (
-                            <SupplierRequestCard key={s.uuid} supplierData={s} onClickButton={handleClickButton} variant="admin" />
-                        ))
-                    }
-                </div>
+                {isLoading ? <Loading /> : (
+                    <div className="container-ongs">
+                        {suppliers.length === 0 && (
+                            <p style={{ padding: '20px', color: '#666' }}>Nenhum fornecedor encontrado.</p>
+                        )}
+                        {suppliers.map((supplier) => (
+                            <SupplierRequestCard key={supplier.uuid} supplierData={supplier} onClickButton={handleChangeStatus} />
+                        ))}
+                    </div>
+                )}
             </Card>
-        </>
+        </div>
     )
 }
