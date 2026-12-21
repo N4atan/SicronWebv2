@@ -53,3 +53,34 @@ button {
 .stagger-1 { animation-delay: 0.1s; }
 .stagger-2 { animation-delay: 0.2s; }
 .stagger-3 { animation-delay: 0.3s; }
+/* Texto visível só para leitores de tela */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Quem pede menos movimento no sistema vê o conteúdo direto, sem animações. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal-transition,
+  .animate-fade-up {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+/* Contorno visível para quem navega pelo teclado */
+:focus-visible {
+  outline: 2px solid #2bb673;
+  outline-offset: 2px;
+}

@@ -1,73 +1,71 @@
-# React + TypeScript + Vite
+# SICRON — front-end
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Plataforma de doações que conecta **doadores**, **ONGs** e **fornecedores**.
+O doador escolhe uma ONG, vê os itens de que ela precisa (cada item vem da oferta de um fornecedor, com preço e estoque) e monta uma "caixinha" de doação.
 
-Currently, two official plugins are available:
+Feito com React 19 + TypeScript + Vite. O backend fica em outro repositório: [SicronWeb-BackEnd](https://github.com/N4atan/SicronWeb-BackEnd).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Como rodar
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+cp .env.example .env.local   # ajuste se precisar
+npm run dev                  # http://localhost:5173
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Outros comandos:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Comando | O que faz |
+| --- | --- |
+| `npm run build` | Checa os tipos (`tsc -b`) e gera a build em `dist/` |
+| `npm run lint` | ESLint |
+| `npm run preview` | Serve a build localmente |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Variáveis de ambiente (`.env.local`)
+
+| Variável | Para quê |
+| --- | --- |
+| `VITE_API_PROXY_TARGET` | Backend usado pelo proxy `/api` no `npm run dev` (padrão `http://localhost:3000`) |
+| `VITE_CONTACT_WEBHOOK_URL` | Webhook (n8n) que recebe o formulário de contato. Vazio = o formulário avisa que o envio não está configurado |
+
+Em produção (Vercel), o `vercel.json` reescreve `/api/*` para o backend hospedado.
+O webhook de contato precisa ser cadastrado também nas variáveis de ambiente da Vercel.
+
+## Fluxos
+
+- **Doador:** cria conta → explora ONGs (`/ongs`) → abre o perfil da ONG → aba *Doar* → finaliza (precisa estar logado) → acompanha em *Meu Perfil*.
+- **ONG:** cadastra a ONG (`/cadastro/ong`, fica *pendente*) → admin aprova → no painel (`/dashboard/ong`) escolhe ofertas de fornecedores e cria necessidades, vê doações recebidas e edita os dados.
+- **Fornecedor:** cadastra a empresa (`/cadastro/supplier`) → admin aprova → no painel (`/dashboard/supplier`) publica ofertas de produtos do catálogo e acompanha as campanhas que usam suas ofertas.
+- **Admin:** `/dashboard/admin` — aprova ONGs e fornecedores, mantém o catálogo global de produtos e gerencia usuários.
+
+## Estrutura
+
 ```
+src/
+  components/   componentes reutilizáveis (forms, cards, tabelas, seções da home)
+  contexts/     AuthContext (sessão via cookie HTTP-only do backend)
+  interfaces/   tipos que espelham as entidades do backend
+  pages/        páginas e painéis (cada painel tem suas abas em Tabs/)
+  routes/       rotas; páginas de usuário logado são carregadas sob demanda
+  services/     chamadas à API (axios, base /api)
+  utils/        schemas de validação (zod), formatação, status
+```
+
+## Rotas da API usadas
+
+| Recurso | Rotas |
+| --- | --- |
+| Sessão | `POST /users/auth/login`, `/check`, `/refresh`, `/logout` |
+| Usuários | `GET/POST /users`, `PATCH/DELETE /users/:uuid` |
+| ONGs | `GET/POST /ngos`, `GET/PATCH/DELETE /ngos/:uuid` |
+| Fornecedores | `GET/POST /suppliers`, `GET/PATCH/DELETE /suppliers/:uuid` |
+| Produtos (catálogo) | `GET/POST /products`, `PATCH/DELETE /products/:uuid` |
+| Necessidades da ONG | `POST /ngo-products/:ngoUuid/products`, `PATCH/DELETE /ngo-products/product/:id`, `GET /ngo-products/supplier/:supplierUuid` |
+| Ofertas do fornecedor | `POST /supplier-products/:supplierUuid/products`, `PATCH/DELETE /supplier-products/product/:id` |
+| Doações | `GET/POST /donations`, `GET /donations/:uuid` |
+
+## Limitações conhecidas
+
+- **Comprovante da doação:** o backend exige um `fileUrl`, mas ainda não existe upload de arquivo. As doações são registradas com o marcador `comprovante-pendente` e aparecem como "comprovante pendente".
+- **Equipe (funcionários de ONG/fornecedor):** o backend ainda não tem rota para listar funcionários, então essa parte não está no painel.
+- **Pagamento:** a doação registra os itens e soma o valor na carteira da ONG; não há integração com meio de pagamento.

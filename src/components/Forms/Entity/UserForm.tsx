@@ -1,109 +1,80 @@
 import { useEffect } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
-import { ROLE_OPTIONS, schema_createUser, schema_updateUser } from "../../../utils/userSchemas";
-import { User, UserRole } from "../../../interfaces";
-import Input from "../../Inputs/Input/Input";
-import { errorUserService, registerUser, updateUser } from "../../../services/user.service";
-import z from "zod";
+import type z from "zod";
+import { ROLE_OPTIONS, schema_updateUser } from "../../../utils/userSchemas";
+import { UserRole, type User } from "../../../interfaces";
+import { errorUserService, updateUser } from "../../../services/user.service";
 import { useAuth } from "../../../contexts/AuthContext";
+import Input from "../../Inputs/Input/Input";
+import { ENTITY_FORM_ID } from "./formId";
 
+type UserFormValues = z.infer<typeof schema_updateUser>;
 
 type Props = {
-    initialData?: User;
+    initialData: User;
     onSuccess?: () => void;
     onLoading: (isLoading: boolean) => void;
 }
 
+function toFormValues(user: User): UserFormValues {
+    // O papel só é editável entre os valores que o admin pode atribuir.
+    const editableRole = user.role === UserRole.ADMIN || user.role === UserRole.USER ? user.role : undefined;
+    return {
+        username: user.username ?? '',
+        email: user.email ?? '',
+        password: '',
+        role: editableRole,
+    };
+}
+
+/** Edição de usuário: o próprio usuário (perfil) ou o admin (painel). */
 export default function UserForm({ initialData, onSuccess, onLoading }: Props) {
-    const isEditing = !!initialData;
-    const schema = isEditing ? schema_updateUser : schema_createUser;
-
     const { user } = useAuth();
-    const isDisabled = isEditing && user?.role !== UserRole.ADMIN;
+    const isAdmin = user?.role === UserRole.ADMIN;
+    // O papel de gestores de ONG/fornecedor é definido pelo backend ao cadastrar a entidade.
+    const canEditRole = isAdmin && toFormValues(initialData).role !== undefined;
 
-    const {
-        control,
-        handleSubmit,
-        reset,
-        formState: { errors, isValid }
-    } = useForm({
-        resolver: zodResolver(schema),
+    const { control, handleSubmit, reset, formState: { errors } } = useForm<UserFormValues>({
+        resolver: zodResolver(schema_updateUser),
         mode: 'all',
-        defaultValues: (initialData || {}) as any
-    })
+        defaultValues: toFormValues(initialData),
+    });
 
     useEffect(() => {
-        if (initialData) {
-            reset(initialData);
-        }
+        reset(toFormValues(initialData));
     }, [initialData, reset]);
 
-    const onSubmitUpdate = async (data: z.infer<typeof schema_updateUser>) => {
+    const onSubmit = async (data: UserFormValues) => {
+        const identifier = initialData.uuid || initialData.id;
+        if (!identifier) return alert("Usuário sem identificador para atualização.");
+
+        // Senha em branco = manter a atual. Papel só vai se o admin puder alterá-lo.
+        const payload: Partial<User> = { username: data.username, email: data.email };
+        if (data.password) payload.password = data.password;
+        if (canEditRole && data.role) payload.role = data.role;
+
         onLoading(true);
-
         try {
-            const identifier = initialData?.uuid || initialData?.id;
-            if (!identifier) return alert("ID não passado para atualização");
-
-
-            const success = await updateUser(identifier, data as Partial<User>);
+            const success = await updateUser(identifier, payload);
             if (!success) return alert(errorUserService || "Erro ao atualizar usuário");
 
-
-            alert("Usuário atualizado com sucesso");
-
-            if (onSuccess) onSuccess();
-
-            onLoading(false);
-
-        } catch (error) {
-            console.log(error);
-            alert(error || "Erro ao atualizar usuário.");
+            alert("Dados atualizados com sucesso!");
+            onSuccess?.();
         } finally {
             onLoading(false);
         }
     }
 
-    const onSubmitCreate = async (data: z.infer<typeof schema_createUser>) => {
-        onLoading(true);
-
-        try {
-            const success = await registerUser(data);
-
-            if (!success) return alert(errorUserService);
-
-            alert('Registrado com Sucesso!');
-
-            if (onSuccess) onSuccess();
-
-            onLoading(false);
-        }
-        catch (error: unknown) {
-            console.log(error);
-            alert(error || "Erro ao realizar registro.");
-        }
-        finally {
-            onLoading(false);
-        }
-    }
-
     return (
-        <form id="entity-form" onSubmit={handleSubmit((isEditing ? onSubmitUpdate : onSubmitCreate) as any)} className="form-entity">
+        <form id={ENTITY_FORM_ID} onSubmit={handleSubmit(onSubmit)} className="form-entity">
             <div className="container-body">
                 <Controller
                     control={control}
                     name="username"
                     render={({ field }) => (
-                        <Input
-                            {...field}
-                            variant='default'
-                            styleDefault='default'
-                            type="text"
-                            label="Nome de Usuário"
-                            errorMessage={errors.username?.message?.toString()}
-                            disabled={isDisabled}
-                        />
+                        <Input {...field} variant='default' styleDefault='default' type="text"
+                            label="Nome de usuário" autoComplete="username" errorMessage={errors.username?.message} />
                     )}
                 />
 
@@ -111,31 +82,18 @@ export default function UserForm({ initialData, onSuccess, onLoading }: Props) {
                     control={control}
                     name="email"
                     render={({ field }) => (
-                        <Input
-                            {...field}
-                            variant='default'
-                            styleDefault='default'
-                            type="email"
-                            label="E-mail"
-                            errorMessage={errors.email?.message?.toString()}
-                            disabled={isDisabled}
-                        />
+                        <Input {...field} variant='default' styleDefault='default' type="email"
+                            label="E-mail" autoComplete="email" errorMessage={errors.email?.message} />
                     )}
                 />
-                {user?.role === UserRole.ADMIN && (
+
+                {canEditRole && (
                     <Controller
                         control={control}
                         name="role"
                         render={({ field }) => (
-                            <Input
-                                {...field}
-                                variant='selection'
-                                styleDefault='default'
-                                type="select"
-                                label="Tipo de Usuário"
-                                options={ROLE_OPTIONS}
-                                errorMessage={errors.role?.message?.toString()}
-                            />
+                            <Input {...field} variant='selection' styleDefault='default'
+                                label="Tipo de usuário" options={ROLE_OPTIONS} errorMessage={errors.role?.message} />
                         )}
                     />
                 )}
@@ -144,19 +102,11 @@ export default function UserForm({ initialData, onSuccess, onLoading }: Props) {
                     control={control}
                     name="password"
                     render={({ field }) => (
-                        <Input
-                            {...field}
-                            variant='default'
-                            styleDefault='default'
-                            type="password"
-                            label="Nova Senha"
-
-                            errorMessage={errors.password?.message?.toString()}
-                        />
+                        <Input {...field} variant='default' styleDefault='default' type="password"
+                            label="Nova senha" placeholder="Deixe em branco para manter a atual"
+                            autoComplete="new-password" errorMessage={errors.password?.message} />
                     )}
                 />
-
-
             </div>
         </form>
     )

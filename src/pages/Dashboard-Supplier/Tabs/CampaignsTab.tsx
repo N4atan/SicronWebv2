@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import Card from "../../../components/Card/Card";
-import { NGOProduct, Supplier } from "../../../interfaces";
+import type { NGOProduct, Supplier } from "../../../interfaces";
 import { getPartnerCampaigns } from "../../../services/product.service";
-import { Oval } from "react-loader-spinner";
+import Loading from "../../../components/Loading/Loading";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBuilding, faBox, faChartPie, faCheckCircle, faClock } from "@fortawesome/free-solid-svg-icons";
+import { faBuilding, faBox, faCheckCircle, faClock } from "@fortawesome/free-solid-svg-icons";
 
 interface CampaignsTabProps {
     supplier: Supplier;
@@ -14,29 +14,17 @@ export default function CampaignsTab({ supplier }: CampaignsTabProps) {
     const [campaigns, setCampaigns] = useState<NGOProduct[]>([]);
     const [isLoading, setIsLoading] = useState(true);
 
-    const loadData = async () => {
-        setIsLoading(true);
-        try {
-            if (supplier.uuid) {
-                const list = await getPartnerCampaigns(supplier.uuid);
-                setCampaigns(list);
-            }
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setIsLoading(false);
-        }
-    }
-
     useEffect(() => {
-        loadData();
-    }, [supplier]);
+        if (!supplier.uuid) {
+            setIsLoading(false);
+            return;
+        }
+        getPartnerCampaigns(supplier.uuid)
+            .then(setCampaigns)
+            .finally(() => setIsLoading(false));
+    }, [supplier.uuid]);
 
-    if (isLoading) return (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 20 }}>
-            <Oval color="#2BB673" height={50} width={50} />
-        </div>
-    )
+    if (isLoading) return <Loading text="Carregando campanhas..." />;
 
     return (
         <div style={{ padding: 20 }}>
@@ -44,7 +32,7 @@ export default function CampaignsTab({ supplier }: CampaignsTabProps) {
                 {campaigns.length === 0 ? (
                     <p style={{ textAlign: 'center', color: '#888', padding: 20 }}>Nenhuma campanha ativa com seus produtos no momento.</p>
                 ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: '20px' }}>
                         {campaigns.map(camp => (
                             <div key={camp.id} style={{
                                 background: '#fff',
@@ -60,7 +48,7 @@ export default function CampaignsTab({ supplier }: CampaignsTabProps) {
                                     <div>
                                         <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#333' }}>
                                             <FontAwesomeIcon icon={faBox} style={{ marginRight: 8, color: '#2bb673' }} />
-                                            {camp.product.name}
+                                            {camp.product?.name}
                                         </h3>
                                         <p style={{ margin: '5px 0 0', fontSize: '0.9rem', color: '#666' }}>
                                             <FontAwesomeIcon icon={faBuilding} style={{ marginRight: 6 }} />

@@ -18,7 +18,7 @@ export const schema_supplier = z.object({
             .trim()
             .min(1, "CNPJ é obrigatório")
             .min(14, 'Utilize pelo menos 14 números')
-            .max(14, "CNPJ deve ter 14 caracteres") // Backend enforce length 14 check? Entity says length 14.
+            .max(14, "CNPJ deve ter 14 números")
             .regex(/^\d+$/, "Utilize apenas números"),
     contactEmail:
         z.string()

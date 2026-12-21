@@ -1,53 +1,30 @@
-import { Navigate, Outlet } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
-import { UserRole } from "../../services/user.service";
-import { Oval } from "react-loader-spinner";
+import type { UserRole } from "../../interfaces";
+import Loading from "../Loading/Loading";
 
 interface ProtectedRouteProps {
+    /** Papéis com acesso. Sem a lista, basta estar logado. */
     allowedRoles?: UserRole[];
-    children?: React.ReactNode;
+    children?: ReactNode;
 }
 
 export default function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
-    const { user, loading, signed } = useAuth();
+    const { user, loading } = useAuth();
+    const location = useLocation();
 
-    if (loading) {
-        return (
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '50px' }}>
-                <Oval
-                    height={80}
-                    width={80}
-                    color="#4fa94d"
-                    wrapperStyle={{}}
-                    wrapperClass=""
-                    visible={true}
-                    ariaLabel='oval-loading'
-                    secondaryColor="#4fa94d"
-                    strokeWidth={2}
-                    strokeWidthSecondary={2}
-                />
-            </div>
-        );
+    if (loading) return <Loading />;
+
+    // Não logado: vai para o login e volta para cá depois.
+    if (!user) {
+        return <Navigate to="/entrar" replace state={{ from: location.pathname }} />;
     }
 
-    // 1. Verifica se está logado
-    if (!signed || !user) {
-        // Redireciona para login se não estiver autenticado
-        return <Navigate to="/login" replace />;
+    // Logado sem permissão: volta para o início.
+    if (allowedRoles && (!user.role || !allowedRoles.includes(user.role))) {
+        return <Navigate to="/" replace />;
     }
 
-    // 2. Verifica as permissões (Se houver restrição de roles)
-    if (allowedRoles && allowedRoles.length > 0) {
-        // Se o usuario não tem role definida ou a role dele não está na lista permitida
-        if (!user.role || !allowedRoles.includes(user.role)) {
-            // Redireciona para página de "Não autorizado" ou Home
-            // Ou poderia ser um componente de AccessDenied
-            alert("Acesso negado: Você não tem permissão para acessar esta página.")
-            return <Navigate to="/" replace />;
-        }
-    }
-
-    // Se passou por tudo, renderiza o conteúdo
-    // Outlet serve para rotas aninhadas, children para wrapping direto
     return children ? <>{children}</> : <Outlet />;
 }

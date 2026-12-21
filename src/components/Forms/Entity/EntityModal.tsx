@@ -1,93 +1,74 @@
 import { useState } from "react";
 import Modal from "../../Modal/Modal";
-import { Oval } from "react-loader-spinner";
-import { User, NGO, Product, Supplier } from "../../../interfaces";
+import Loading from "../../Loading/Loading";
+import type { User, NGO, Product, Supplier } from "../../../interfaces";
 import UserForm from "./UserForm";
-import './EntityModal.css';
-import ProductForm from "./ProductForm";
+import ProductForm, { type ProductInitialData } from "./ProductForm";
 import NGOForm from "./NGOForm";
 import SupplierForm from "./SupplierForm";
+import { ENTITY_FORM_ID } from "./formId";
+import './EntityModal.css';
+
+export type EntityModalType = 'user' | 'ong' | 'product' | 'supplier' | 'ngoProduct' | 'supplierProduct';
 
 type Props = {
     title: string;
-    entity?: Partial<User> | Partial<NGO> | Partial<Product> | Partial<Supplier> | null;
-    typeEntity: 'user' | 'ong' | 'product' | 'supplier' | 'ngoProduct' | 'supplierProduct';
+    typeEntity: EntityModalType;
+    /** Registro a editar. Sem ele (ou sem id), o formulário cria um novo. */
+    entity?: User | NGO | Supplier | ProductInitialData | null;
     parentUuid?: string;
     availableOptions?: Product[];
     onClose: () => void;
     onRefresh?: () => void;
 }
 
+/** Modal genérico que escolhe o formulário certo para cada tipo de entidade. */
 export default function EntityModal({ title, entity, typeEntity, parentUuid, availableOptions, onClose, onRefresh }: Props) {
     const [isLoading, setIsLoading] = useState<boolean>(false);
 
     const handleSuccess = () => {
-        if (onRefresh) onRefresh();
+        onRefresh?.();
         onClose();
     }
 
-    const FORM_ID = "entity-form";
+    const isProductType = typeEntity === 'product' || typeEntity === 'ngoProduct' || typeEntity === 'supplierProduct';
 
     return (
         <Modal
             title={title}
             pText="Salvar"
             sText="Cancelar"
-            pForm={FORM_ID}
+            pForm={ENTITY_FORM_ID}
             sEvent={onClose}
             xEvent={onClose}
             isLoading={isLoading}
         >
-            {isLoading ? (
-                <Oval
-                    height={80}
-                    width={80}
-                    color="#4fa94d"
-                    visible={true}
-                    ariaLabel="oval-loading"
-                    secondaryColor="#4fa94d"
-                    strokeWidth={2}
-                    strokeWidthSecondary={2}
-                    wrapperStyle={{ alignSelf: 'center', margin: '20px' }}
-                />
-            ) : (
-                <>
-                    {typeEntity === 'user' && (
-                        <UserForm
-                            initialData={entity as User}
-                            onSuccess={handleSuccess}
-                            onLoading={setIsLoading}
-                        />
-                    )}
+            {/* O formulário continua montado durante o envio, só fica escondido. */}
+            {isLoading && <Loading />}
+            <div style={{ display: isLoading ? 'none' : 'contents' }}>
+                {typeEntity === 'user' && entity && (
+                    <UserForm initialData={entity as User} onSuccess={handleSuccess} onLoading={setIsLoading} />
+                )}
 
-                    {(typeEntity === 'product' || typeEntity === 'ngoProduct' || typeEntity === 'supplierProduct') && (
-                        <ProductForm
-                            initialData={entity as Product}
-                            onSuccess={handleSuccess}
-                            onLoading={setIsLoading}
-                            parentUuid={parentUuid}
-                            typeEntity={typeEntity}
-                            availableOptions={availableOptions}
-                        />
-                    )}
+                {isProductType && (
+                    <ProductForm
+                        initialData={entity as ProductInitialData | null | undefined}
+                        onSuccess={handleSuccess}
+                        onLoading={setIsLoading}
+                        parentUuid={parentUuid}
+                        typeEntity={typeEntity}
+                        availableOptions={availableOptions}
+                    />
+                )}
 
-                    {typeEntity === 'ong' && (
-                        <NGOForm
-                            initialData={entity as NGO}
-                            onSuccess={handleSuccess}
-                            onLoading={setIsLoading}
-                        />
-                    )}
+                {typeEntity === 'ong' && (
+                    <NGOForm initialData={(entity as NGO) || undefined} onSuccess={handleSuccess} onLoading={setIsLoading} />
+                )}
 
-                    {typeEntity === 'supplier' && (
-                        <SupplierForm
-                            initialData={entity as Supplier}
-                            onSuccess={handleSuccess}
-                            onLoading={setIsLoading}
-                        />
-                    )}
-                </>
-            )}
+                {typeEntity === 'supplier' && (
+                    <SupplierForm initialData={(entity as Supplier) || undefined} onSuccess={handleSuccess} onLoading={setIsLoading} />
+                )}
+            </div>
         </Modal>
     )
 }

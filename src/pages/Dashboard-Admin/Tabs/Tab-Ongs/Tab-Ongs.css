@@ -1,25 +1,3 @@
-/* .container-cards {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(250px, 1fr));
-    gap: 10px;
-
-    .card-section {
-        height: 150px;
-        
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        
-        
-        
-        span {
-            font-size: 24px;
-        }
-    }
-
-} */
-
 .container-ongs {
     display: flex;
     flex-flow: row wrap;
@@ -28,18 +6,12 @@
 
 .container-filters {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     margin-bottom: 15px;
-    align-items: center ;
+    align-items: flex-start;
 
-    div:last-child {
-        flex: 1;
+    > * {
+        flex: 1 1 180px;
     }
-}
-
-
-.filter-status-ongs {
-    padding: 5px;
-    border-radius: 5px;
-    border: 1px solid #ccc;
 }

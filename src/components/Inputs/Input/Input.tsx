@@ -1,91 +1,89 @@
-import React from 'react'; // Importante para os tipos
-import { IconDefinition } from '@fortawesome/fontawesome-svg-core';
+import { useId, type InputHTMLAttributes } from 'react';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import './Input.css';
 
+type Option = string | { label: string; value: string | number };
 
-interface InputProps extends React.InputHTMLAttributes<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement> {
+interface InputProps extends InputHTMLAttributes<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement> {
     variant?: 'default' | 'text-area' | 'selection';
     styleDefault?: 'default' | 'outline-border';
     label?: string;
     icon?: IconDefinition;
     sizeStyle?: 'default' | 'compact';
-    options?: string[] | readonly string[] | { label: string; value: string | number }[];
+    options?: readonly Option[];
     errorMessage?: string;
 }
 
+type FieldProps = Omit<InputProps, 'label' | 'sizeStyle' | 'variant' | 'errorMessage'>;
 
-const SelectionInput = ({ options, ...rest }: InputProps) => (
+const SelectionInput = ({ options, placeholder, styleDefault: _styleDefault, icon: _icon, value, ...rest }: FieldProps) => (
     <select
         className='select-field borders'
-        {...rest} // Aqui entram onChange, value, name, etc.
+        // Sem valor definido, mostra o placeholder (opção vazia).
+        value={value ?? ''}
+        {...rest}
     >
-
-        {rest.placeholder && (
-            <option value="" disabled selected hidden>
-                {rest.placeholder}
+        {placeholder && (
+            <option value="" disabled hidden>
+                {placeholder}
             </option>
         )}
-        {options?.map((option, index) => {
-            const isObject = typeof option === 'object';
-            const value = isObject ? (option as any).value : option;
-            const label = isObject ? (option as any).label : option;
+        {options?.map((option) => {
+            const optionValue = typeof option === 'object' ? option.value : option;
+            const optionLabel = typeof option === 'object' ? option.label : option;
             return (
-                <option key={index} value={value}>
-                    {label}
+                <option key={optionValue} value={optionValue}>
+                    {optionLabel}
                 </option>
             )
         })}
     </select>
 )
 
-
-const TextArea = (props: InputProps) => (
+const TextArea = ({ styleDefault: _styleDefault, icon: _icon, options: _options, value, ...rest }: FieldProps) => (
     <textarea
         className='text-area-field borders'
-        {...props}
+        value={value ?? ''}
+        {...rest}
     />
 );
 
-// 4. DEFAULT INPUT
-const DefaultInputField = ({ styleDefault, icon, ...rest }: InputProps) => (
+const DefaultInputField = ({ styleDefault, icon, options: _options, value, ...rest }: FieldProps) => (
     <div className={`input-icon-container ${styleDefault === 'outline-border' ? 'outline-border' : 'borders'}`}>
-        {icon && <FontAwesomeIcon icon={icon} className='input-icon' />}
+        {icon && <FontAwesomeIcon icon={icon} className='input-icon' aria-hidden="true" />}
 
         <input
             className='input-field'
+            value={value ?? ''}
             {...rest}
         />
     </div>
 )
 
-// 5. COMPONENTE PRINCIPAL
-export default function Input({ label, sizeStyle, variant, errorMessage, ...rest }: InputProps) {
+/** Campo de formulário com label, ícone opcional e mensagem de erro. */
+export default function Input({ label, sizeStyle, variant, errorMessage, id, ...rest }: InputProps) {
+    const generatedId = useId();
+    const fieldId = id || generatedId;
+    const errorId = `${fieldId}-error`;
 
+    const fieldProps: FieldProps = {
+        ...rest,
+        id: fieldId,
+        'aria-invalid': errorMessage ? true : undefined,
+        'aria-describedby': errorMessage ? errorId : undefined,
+    };
 
     return (
         <div className={`container-input ${sizeStyle || 'default'}`}>
-            {label && (
-                <label>{label}</label>
-            )}
+            {label && <label htmlFor={fieldId}>{label}</label>}
 
-            {(() => {
-                switch (variant) {
-                    case 'text-area':
-                        return <TextArea {...rest} />;
-
-                    case 'selection':
-                        return <SelectionInput {...rest} />;
-                    // O 'options' está dentro de 'rest' aqui, então vai funcionar
-
-                    case 'default':
-                    default:
-                        return <DefaultInputField {...rest} />;
-                }
-            })()}
+            {variant === 'text-area' && <TextArea {...fieldProps} />}
+            {variant === 'selection' && <SelectionInput {...fieldProps} />}
+            {(!variant || variant === 'default') && <DefaultInputField {...fieldProps} />}
 
             {errorMessage && (
-                <p className="input-error-message">{errorMessage}</p>
+                <p id={errorId} className="input-error-message">{errorMessage}</p>
             )}
         </div>
     );

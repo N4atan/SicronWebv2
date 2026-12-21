@@ -1,27 +1,20 @@
 import { api, AxiosHandleError } from "./api";
-
-
-import { NGO } from "../interfaces";
+import type { NGO } from "../interfaces";
 
 export let errorOngService: string;
 
-
 export const getAllOngs = async (filters?: Partial<NGO>): Promise<NGO[]> => {
     try {
-        const response = await api.get('/ngos', {
-            params: filters
-        });
-
-
+        const response = await api.get('/ngos', { params: filters });
         const data = response.data;
 
         if (Array.isArray(data)) return data;
         if (data && Array.isArray(data.ngos)) return data.ngos;
-        if (data && Array.isArray(data.data)) return data.data;
 
         console.warn("API retornou formato desconhecido para ONGs:", data);
         return [];
     } catch (error) {
+        AxiosHandleError(error, 'Erro ao buscar ONGs');
         return [];
     }
 }
@@ -29,15 +22,13 @@ export const getAllOngs = async (filters?: Partial<NGO>): Promise<NGO[]> => {
 export const getOngByUuid = async (uuid: string): Promise<NGO | null> => {
     try {
         const response = await api.get(`/ngos/${uuid}`);
-        return response.data;
+        return response.data || null;
     } catch {
         return null;
     }
 }
 
-
-
-export const registerOng = async (newOng: NGO): Promise<boolean> => {
+export const registerOng = async (newOng: Partial<NGO>): Promise<boolean> => {
     try {
         await api.post('/ngos', newOng);
         return true;
@@ -46,7 +37,6 @@ export const registerOng = async (newOng: NGO): Promise<boolean> => {
         return false;
     }
 }
-
 
 export const updateOng = async (uuid: string, ngo: Partial<NGO>): Promise<boolean> => {
     try {
@@ -57,7 +47,6 @@ export const updateOng = async (uuid: string, ngo: Partial<NGO>): Promise<boolea
         return false;
     }
 }
-
 
 export const deleteOng = async (uuid: string): Promise<boolean> => {
     try {

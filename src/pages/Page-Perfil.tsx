@@ -1,208 +1,172 @@
-
-import Header from "../components/Header/Header";
-import DonationReceipt from "../components/DonationReceipt/DonationReceipt";
-import { faEnvelope, faLocationDot, faHandHoldingHeart, faBuilding, faTruck, faUserTie, faBuildingNgo } from '@fortawesome/free-solid-svg-icons';
-import { translateRole } from "../utils/roleTranslator";
-import { faCalendar } from "@fortawesome/free-regular-svg-icons";
-import { dataFormatter } from "../utils/dataFormatter";
-import InfoContactCard from './../components/InfoContactCard/InfoContactCard';
-import ContainerPage from "../components/ContainerPage/ContainerPage";
-import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { faEnvelope, faHandHoldingHeart, faTruck, faUserTie, faBuildingNgo } from '@fortawesome/free-solid-svg-icons';
+import { faCalendar } from "@fortawesome/free-regular-svg-icons";
+import ContainerPage from "../components/ContainerPage/ContainerPage";
+import InfoContactCard from '../components/InfoContactCard/InfoContactCard';
 import Card from "../components/Card/Card";
 import UserProfileCard from "../components/UserProfileCard/UserProfileCard";
-import { getAll } from "../services/user.service";
-import { User } from "../interfaces";
-import { useAuth } from "../contexts/AuthContext";
-import Button from "../components/Button/Button";
-import EntityUpdate from "../components/Forms/EntityUpdate/EntityUpdate";
 import HistoryCard from "../components/HistoryCard/HistoryCard";
+import DonationReceipt from "../components/DonationReceipt/DonationReceipt";
 import EntityModal from "../components/Forms/Entity/EntityModal";
-
-// ... (imports)
-
-const historyActivities = [
-    {
-        text: 'Atividade 1',
-        subtext: 'Descrição da atividade 1'
-    },
-    {
-        text: 'Atividade 2',
-        subtext: 'Descrição da atividade 2'
-    },
-    {
-        text: 'Atividade 3',
-        subtext: 'Descrição da atividade 3'
-    },
-]
+import Loading from "../components/Loading/Loading";
+import { getAll } from "../services/user.service";
+import { getDonationByUuid, getDonations } from "../services/donation.service";
+import { useAuth } from "../contexts/AuthContext";
+import { UserRole, type DonationReceipt as Donation, type User } from "../interfaces";
+import { dataFormatter } from "../utils/dataFormatter";
+import { formatCurrency } from "../utils/format";
 
 type PagePerfilProps = {
+    /** true em /perfil/me (perfil do usuário logado). */
     isMe?: boolean;
 }
 
-
-
-export default function PagePerfil({ isMe = false }: PagePerfilProps) {
-    const { user: authUser, loading: authLoading } = useAuth();
-    const [searchParams] = useSearchParams();
-    const [user, setUser] = useState<Partial<User> | null>(null);
-    const [isLoading, setIsLoading] = useState(true);
-    const [isEditing, setIsEditing] = useState(false);
-
-    // ... useEffect ...
-
-    const handleRefresh = () => {
-        // Como o contexto não atualiza automaticamente sem refresh e mudamos dados com API rest,
-        // o ideal seria recarregar.
-        window.location.reload();
+function getRoleInfo(user: User) {
+    switch (user.role) {
+        case UserRole.NGO_MANAGER:
+            return { icon: faBuildingNgo, text: user.managedNGO?.trade_name || user.managedNGO?.name || '-', subtext: 'ONG vinculada' };
+        case UserRole.SUPPLIER_MANAGER:
+            return { icon: faTruck, text: user.managedSupplier?.tradeName || '-', subtext: 'Empresa vinculada' };
+        case UserRole.ADMIN:
+            return { icon: faUserTie, text: 'Administrador', subtext: 'Perfil' };
+        default:
+            return { icon: faHandHoldingHeart, text: 'Doador', subtext: 'Perfil' };
     }
+}
+
+/** Doações do usuário logado, com o comprovante da doação selecionada. */
+function MyDonations({ user }: { user: User }) {
+    const [donations, setDonations] = useState<Donation[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [selected, setSelected] = useState<Donation | null>(null);
 
     useEffect(() => {
-        if (isMe) {
-            if (!authLoading) {
-                if (!authUser) {
-                    // Se não estiver logado e tentar acessar /perfil/me, alerta e redireciona.
-                    alert("Você precisa fazer login para acessar seu perfil.");
-                    window.location.href = '/login';
-                    return;
-                } else {
-                    setUser(authUser);
-                }
-                setIsLoading(false);
-            }
-            return;
-        }
+        getDonations({ user_uuid: user.uuid })
+            .then((list) => {
+                const sorted = [...list].sort((a, b) => new Date(b.donationDate).getTime() - new Date(a.donationDate).getTime());
+                setDonations(sorted);
+            })
+            .finally(() => setIsLoading(false));
+    }, [user.uuid]);
 
+    // A listagem não traz a ONG; o detalhe traz.
+    const handleSelect = async (donation: Donation) => {
+        setSelected(donation);
+        const detailed = await getDonationByUuid(donation.uuid);
+        if (detailed) setSelected(detailed);
+    };
 
-        async function fetchData() {
-            setIsLoading(true);
+    if (isLoading) return <Card><Loading text="Carregando suas doações..." /></Card>;
 
-            try {
-                const filters = Object.fromEntries(searchParams.entries());
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <HistoryCard
+                title="Minhas doações"
+                subtitle={donations.length ? "Clique em uma doação para ver o comprovante." : undefined}
+                emptyText="Você ainda não fez nenhuma doação. Que tal começar explorando as ONGs?"
+                items={donations.map((donation) => ({
+                    key: donation.uuid,
+                    text: `${formatCurrency(donation.amount)}${donation.ngo ? ` para ${donation.ngo.trade_name || donation.ngo.name}` : ''}`,
+                    subtext: dataFormatter(donation.donationDate),
+                    active: selected?.uuid === donation.uuid,
+                    onClick: () => handleSelect(donation),
+                }))}
+            />
 
+            {selected && (
+                <DonationReceipt
+                    id={selected.uuid}
+                    date={dataFormatter(selected.donationDate)}
+                    ongName={selected.ngo?.trade_name || selected.ngo?.name || 'Carregando...'}
+                    donorName={user.username}
+                    items={selected.items?.map((item) => ({ name: item.product?.name || 'Item', qtd: item.quantity }))}
+                    total={selected.amount}
+                    fileUrl={selected.fileUrl}
+                />
+            )}
+        </div>
+    );
+}
 
-                if (Object.keys(filters).length === 0) {
-                    setIsLoading(false);
-                    return;
-                }
+/** Perfil de usuário: o próprio (/perfil/me) ou público (/perfil/user?uuid=...). */
+export default function PagePerfil({ isMe = false }: PagePerfilProps) {
+    const { user: authUser, refreshUser } = useAuth();
+    const [searchParams] = useSearchParams();
+    const [publicUser, setPublicUser] = useState<User | null>(null);
+    const [isLoading, setIsLoading] = useState(!isMe && searchParams.size > 0);
+    const [isEditing, setIsEditing] = useState(false);
 
-                const result: Partial<User>[] = await getAll(filters);
+    useEffect(() => {
+        if (isMe) return;
 
-                if (!result[0]) {
-                    setUser(null);
-                    return;
-                }
+        const filters = Object.fromEntries(searchParams.entries());
+        if (Object.keys(filters).length === 0) return;
 
-                setUser(result[0]);
+        setIsLoading(true);
+        getAll(filters)
+            .then((result) => setPublicUser(result[0] || null))
+            .finally(() => setIsLoading(false));
+    }, [searchParams, isMe]);
 
-            } catch (error: unknown) {
-                console.error(error);
-            } finally {
-                setIsLoading(false);
-            }
-        }
+    // Em /perfil/me o usuário vem da sessão (a rota é protegida).
+    const user = isMe ? authUser : publicUser;
 
-        fetchData();
-    }, [searchParams, isMe, authUser, authLoading]);
-
-
-    const getRoleInfo = (u: Partial<User>) => {
-        const role = u.role;
-        switch (role) {
-            case 'ngoManager':
-                return {
-                    icon: faBuildingNgo,
-                    text: u.managedNGO?.trade_name || u.managedNGO?.name || '-',
-                    subtext: 'ONG Vinculada'
-                };
-            case 'supplierManager':
-                return {
-                    icon: faTruck,
-                    text: u.managedSupplier?.tradeName || '-',
-                    subtext: 'Empresa Vinculada'
-                };
-            case 'admin':
-                return { icon: faUserTie, text: 'Administrador', subtext: 'Perfil' };
-            default:
-                return { icon: faHandHoldingHeart, text: 'Doador', subtext: 'Perfil' };
-        }
+    if (!isMe && searchParams.size === 0) {
+        return (
+            <Card style={{ maxWidth: '360px', margin: '1rem auto' }}>
+                <p>Informe um usuário para visualizar o perfil.</p>
+            </Card>
+        );
     }
 
-    const contactList = user ? [
-        {
-            icon: isMe ? faEnvelope : faCalendar,
-            text: isMe ? (user.email || 'Email não disponível') : dataFormatter(user.created_at),
-            subtext: isMe ? 'Email' : 'Na Plataforma desde'
-        },
-        {
-            ...getRoleInfo(user)
-        }
-    ] : [];
+    if (isLoading) return <Loading text="Buscando usuário..." />;
+
+    if (!user) {
+        return (
+            <Card style={{ maxWidth: '360px', margin: '1rem auto' }}>
+                <p>Usuário não encontrado.</p>
+            </Card>
+        );
+    }
+
+    const contactList = [
+        isMe
+            ? { icon: faEnvelope, text: user.email || 'E-mail não disponível', subtext: 'E-mail' }
+            : { icon: faCalendar, text: dataFormatter(user.created_at), subtext: 'Na plataforma desde' },
+        getRoleInfo(user),
+    ];
 
     return (
         <>
-            {!isMe && searchParams.size === 0 && (
-                <Card style={{ width: '300px', margin: '1rem auto' }}>
-                    <p>Por favor, informe um parâmetro de busca para visualizar um perfil.</p>
-                </Card>
-            )}
+            <ContainerPage variant="a-left" isPageUser>
+                <aside>
+                    <UserProfileCard
+                        name={user.username}
+                        isMe={isMe}
+                        onEdit={() => setIsEditing(true)}
+                    />
+                    <InfoContactCard listContact={contactList} />
+                </aside>
 
-            {(isMe || searchParams.size > 0) && (isLoading || !user) && (
-                <Card
-                    style={{ width: '300px', margin: '1rem auto' }}
-                >
-                    <p>{isLoading ? 'Buscando usuário...' : 'Usuário não encontrado'}</p>
-                </Card>
-            )}
+                <main>
+                    {isMe ? (
+                        <MyDonations user={user} />
+                    ) : (
+                        <Card titleSection="Sobre">
+                            <p style={{ color: '#666' }}>O histórico de doações de cada usuário é privado.</p>
+                        </Card>
+                    )}
+                </main>
+            </ContainerPage>
 
-            {!isLoading && user && (
-                <ContainerPage
-                    variant="a-left"
-                    isPageUser={true}
-                >
-                    <aside>
-                        <UserProfileCard
-                            name={user.username!}
-                            role={user.role!}
-                            isMe={isMe}
-                            onEdit={() => setIsEditing(true)}
-                        />
-
-
-
-                        <InfoContactCard
-                            listContact={contactList}
-                        />
-                    </aside>
-
-                    <main>
-                        {isMe ? (
-                            <DonationReceipt
-                                id="123"
-                                date="2022-01-01"
-                                ongName="ONG Teste"
-                                donorName="Doador Teste"
-                                items={[
-                                    { name: "Item 1", qtd: 1, price: 10 },
-                                    { name: "Item 2", qtd: 2, price: 20 },
-                                ]}
-                                total={50}
-                            />
-                        ) : (
-                            <HistoryCard
-                                historyActivities={historyActivities}
-                            />
-                        )}
-                    </main>
-                </ContainerPage>
-            )}
-            {isEditing && user && (
+            {isEditing && (
                 <EntityModal
-                    title="Editar Perfil"
+                    title="Editar perfil"
                     entity={user}
                     typeEntity="user"
                     onClose={() => setIsEditing(false)}
-                    onRefresh={handleRefresh}
+                    onRefresh={refreshUser}
                 />
             )}
         </>

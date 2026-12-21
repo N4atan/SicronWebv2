@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
-import OngRequestCard from "../../../../components/OngRequestCard/OngRequestCard";
-import { updateOng, errorOngService } from "../../../../services/ong.service";
-import { NGO } from "../../../../interfaces";
-import Card from "../../../../components/Card/Card";
-import './Tab-Ongs.css';
-import Input from "../../../../components/Inputs/Input/Input";
+import { useMemo, useState } from "react";
 import { faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
+import OngRequestCard from "../../../../components/OngRequestCard/OngRequestCard";
+import Card from "../../../../components/Card/Card";
+import Input from "../../../../components/Inputs/Input/Input";
+import Loading from "../../../../components/Loading/Loading";
+import { updateOng, errorOngService } from "../../../../services/ong.service";
+import type { ApprovalStatus, NGO } from "../../../../interfaces";
+import { AREAS_OPTIONS } from "../../../../utils/options";
+import { normalizeStatus } from "../../../../utils/status";
+import { normalizeText } from "../../../../utils/format";
+import './Tab-Ongs.css';
 
 type Props = {
     dataOngs: NGO[];
@@ -13,140 +17,79 @@ type Props = {
     onRefreshData: (entity: 'ong') => Promise<void>;
 }
 
-export default function TabOngs(props: Props) {
-    const [filterStatus, setFilterStatus] = useState<string>('todas');
-    const [filterName, setFilterName] = useState<string>('');
-    const [filterArea, setFilterArea] = useState<string>('todas');
-    const [debouncedName, setDebouncedName] = useState<string>('');
+const ALL = 'todas';
 
-    const [ongs, setOngs] = useState<NGO[]>(props.dataOngs);
+const STATUS_OPTIONS = [
+    { label: 'Todas', value: ALL },
+    { label: 'Pendente', value: 'pending' },
+    { label: 'Aprovada', value: 'approved' },
+    { label: 'Rejeitada', value: 'rejected' },
+];
 
-    // Helper: remove acentos e lower case
-    const normalizeText = (text: string) => {
-        return text.normalize('NFD').replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    };
+const AREA_OPTIONS = [{ label: 'Todas', value: ALL }, ...AREAS_OPTIONS.map((area) => ({ label: area, value: area }))];
 
-    // Debounce para o nome
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedName(filterName);
-        }, 500);
-        return () => clearTimeout(timer);
-    }, [filterName]);
+/** Aprovação de ONGs (filtros feitos no próprio navegador). */
+export default function TabOngs({ dataOngs, isLoading, onRefreshData }: Props) {
+    const [filterStatus, setFilterStatus] = useState<string>(ALL);
+    const [filterName, setFilterName] = useState('');
+    const [filterArea, setFilterArea] = useState<string>(ALL);
 
-    // Efeito unificado de filtragem (Client-Side, pois Admin já recebe tudo)
-    useEffect(() => {
-        let filtered = props.dataOngs;
+    const ongs = useMemo(() => {
+        const search = normalizeText(filterName.trim());
+        return dataOngs.filter((ong) =>
+            (filterStatus === ALL || normalizeStatus(ong.status) === filterStatus) &&
+            (filterArea === ALL || ong.area === filterArea) &&
+            (!search || normalizeText(ong.name).includes(search) || normalizeText(ong.trade_name).includes(search))
+        );
+    }, [dataOngs, filterStatus, filterName, filterArea]);
 
-        // 1. Filtro de Status
-        if (filterStatus !== 'todas') {
-            const statusKeyMap: { [key: string]: string } = {
-                'aprovada': 'approved',
-                'pendente': 'pending',
-                'rejeitada': 'rejected'
-            };
-            const targetStatus = statusKeyMap[filterStatus] || filterStatus;
-            filtered = filtered.filter(ong => ong.status === targetStatus);
-        }
+    const handleChangeStatus = async (uuid: string, status: ApprovalStatus) => {
+        const success = await updateOng(uuid, { status });
+        if (!success) return alert(errorOngService || "Erro ao atualizar");
 
-        // 2. Filtro de Nome (Debounced & Normalized)
-        if (debouncedName) {
-            const normalizedSearch = normalizeText(debouncedName);
-            filtered = filtered.filter(ong => {
-                const name = ong.name ? normalizeText(ong.name) : '';
-                const tradeName = ong.trade_name ? normalizeText(ong.trade_name) : '';
-                return name.includes(normalizedSearch) || tradeName.includes(normalizedSearch);
-            });
-        }
-
-        // 3. Filtro de Área
-        if (filterArea !== 'todas') {
-            filtered = filtered.filter(ong => ong.area === filterArea);
-        }
-
-        setOngs(filtered);
-
-    }, [filterStatus, debouncedName, filterArea, props.dataOngs])
-
-
-    const handleClickButton = async (uuid: string, status: 'approved' | 'rejected') => {
-        if (!uuid) {
-            alert("Erro: UUID da ONG não encontrado.");
-            return;
-        }
-        try {
-            // No backend o status é lowercase: 'pending' | 'approved' | 'rejected'
-            const response = await updateOng(uuid, { status: status });
-
-            if (!response) {
-                alert(errorOngService || "Erro ao atualizar");
-                return;
-            }
-
-            alert(`ONG ${status === 'approved' ? 'Aprovada' : 'Rejeitada'} com sucesso!`);
-            props.onRefreshData('ong');
-
-
-        } catch (error) {
-            console.error("Erro ao atualizar status da ONG:", error);
-        }
+        alert(`ONG ${status === 'approved' ? 'aprovada' : 'rejeitada'} com sucesso!`);
+        onRefreshData('ong');
     }
 
     return (
-        <>
-            {props.isLoading && <Card><p>Carregando...</p></Card>}
-
-            <div className="container-cards">
-            </div>
-
-            <Card>
+        <div style={{ padding: '20px' }}>
+            <Card titleSection="Solicitações de ONGs" subtitleSection="Aprove ou rejeite os cadastros de ONGs.">
                 <div className="container-filters">
-
-                    {/* Filtro de Nome */}
                     <Input
                         variant="default"
-                        label="Filtrar por Nome:"
+                        label="Filtrar por nome:"
                         icon={faMagnifyingGlass}
-                        placeholder="Digite o Nome..."
+                        placeholder="Digite o nome..."
                         value={filterName}
                         onChange={(e) => setFilterName(e.target.value)}
                     />
-
-                    {/* Filtro de Status */}
                     <Input
                         variant="selection"
                         label="Status:"
-                        options={[
-                            'Todas', 'Aprovada', 'Pendente', 'Rejeitada'
-                        ]}
-                        style={{ width: '150px' }}
-                        value={filterStatus.charAt(0).toUpperCase() + filterStatus.slice(1)} // Capitalize visual
-                        onChange={(e) => setFilterStatus(e.target.value.toLowerCase())}
+                        options={STATUS_OPTIONS}
+                        value={filterStatus}
+                        onChange={(e) => setFilterStatus(e.target.value)}
                     />
-
-                    {/* Filtro de Causa */}
                     <Input
                         variant="selection"
                         label="Causa:"
-                        options={['Todas', 'Assistência Social', 'Saúde', 'Educação e Pesquisa', 'Meio Ambiente']}
-                        style={{ width: '180px' }}
-                        onChange={(e) => setFilterArea(e.target.value === 'Todas' ? 'todas' : e.target.value)}
+                        options={AREA_OPTIONS}
+                        value={filterArea}
+                        onChange={(e) => setFilterArea(e.target.value)}
                     />
                 </div>
 
-
-                <div className="container-ongs">
-                    {ongs.length === 0 && !props.isLoading && (
-                        <p style={{ padding: '20px', color: '#666' }}>Nenhuma ONG encontrada com esses filtros.</p>
-                    )}
-
-                    {
-                        ongs.map((ong) => (
-                            <OngRequestCard key={ong.uuid} ongRequest={ong} onClickButton={handleClickButton} variant="admin" />
-                        ))
-                    }
-                </div>
+                {isLoading ? <Loading /> : (
+                    <div className="container-ongs">
+                        {ongs.length === 0 && (
+                            <p style={{ padding: '20px', color: '#666' }}>Nenhuma ONG encontrada com esses filtros.</p>
+                        )}
+                        {ongs.map((ong) => (
+                            <OngRequestCard key={ong.uuid} ongRequest={ong} onClickButton={handleChangeStatus} variant="admin" />
+                        ))}
+                    </div>
+                )}
             </Card>
-        </>
+        </div>
     )
 }

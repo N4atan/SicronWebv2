@@ -1,39 +1,52 @@
 import Card from "../Card/Card";
-import { LabelIcon } from './../Label/Label-Icon/LabelIcon';
-
+import { LabelIcon } from '../Label/Label-Icon/LabelIcon';
 import './HistoryCard.css'
 
+export type HistoryItem = {
+    key: string;
+    text: string;
+    subtext: string;
+    active?: boolean;
+    onClick?: () => void;
+};
+
 type Props = {
-    historyActivities?: Array<{
-        text: string;
-        subtext: string;
-    }>;
+    title?: string;
+    subtitle?: string;
+    items: HistoryItem[];
+    emptyText?: string;
 }
 
-
-export default function HistoryCard(props: Props){
+/** Lista simples de atividades. Itens com onClick viram botões selecionáveis. */
+export default function HistoryCard({ title = "Atividade recente", subtitle, items, emptyText = "Nenhuma atividade recente." }: Props) {
     return (
-        <Card
-            titleSection="Atividade Recente"
-            style={{width: '100%'}}
-        >
-            { props.historyActivities?.length ? (
+        <Card titleSection={title} subtitleSection={subtitle} style={{ width: '100%' }}>
+            {items.length ? (
                 <ul className="list-history-activities">
-                    { props.historyActivities.map((activity, index) => (
-                        <li key={index} >
+                    {items.map((item) => {
+                        const label = (
                             <LabelIcon
                                 variant="div-downsubtext"
                                 icon={undefined}
-                                text={activity.text}
-                                subtext={activity.subtext}
+                                text={item.text}
+                                subtext={item.subtext}
                             />
-                        </li>
-                    ))}
+                        );
+
+                        return (
+                            <li key={item.key} className={item.active ? 'active' : undefined}>
+                                {item.onClick ? (
+                                    <button type="button" className="history-item-button" onClick={item.onClick} aria-pressed={item.active}>
+                                        {label}
+                                    </button>
+                                ) : label}
+                            </li>
+                        );
+                    })}
                 </ul>
             ) : (
-                <p>Nenhuma atividade recente</p>
+                <p style={{ color: '#666' }}>{emptyText}</p>
             )}
-
         </Card>
     )
 }
